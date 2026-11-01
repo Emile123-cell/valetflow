@@ -5,7 +5,7 @@ import { requireSuperAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ui } from "@/components/ui";
 import { setCompanyStatus } from "../actions";
-import { TermsForm, AddVenueForm, AddLocationForm, AddAdminForm } from "./forms";
+import { TermsForm, AddVenueForm, AddLocationForm, AddAdminForm, ResetPasswordButton } from "./forms";
 
 export const metadata = { title: "Company · ValetFlow admin" };
 
@@ -142,11 +142,14 @@ async function CompanyDetails({
             {(admins ?? []).length > 0 && (
               <ul className="mt-3 flex flex-col gap-2">
                 {(admins ?? []).map((a) => (
-                  <li key={a.id} className="flex items-center justify-between rounded-xl bg-ground px-4 py-3">
-                    <span className="text-sm font-bold">{a.full_name ?? "Unnamed"}</span>
-                    <span className={a.is_active ? ui.badgeActive : ui.badgeMuted}>
-                      {a.is_active ? "Active" : "Disabled"}
+                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ground px-4 py-3">
+                    <span className="flex items-center gap-3">
+                      <span className="text-sm font-bold">{a.full_name ?? "Unnamed"}</span>
+                      <span className={a.is_active ? ui.badgeActive : ui.badgeMuted}>
+                        {a.is_active ? "Active" : "Disabled"}
+                      </span>
                     </span>
+                    <ResetPasswordButton userId={a.id} />
                   </li>
                 ))}
               </ul>

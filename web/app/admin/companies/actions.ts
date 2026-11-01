@@ -205,7 +205,12 @@ export async function createCompanyAdmin(
   const supabase = await createClient();
   const { error: roleError } = await supabase
     .from("profiles")
-    .update({ role: "company_admin", company_id: companyId, full_name: fullName })
+    .update({
+      role: "company_admin",
+      company_id: companyId,
+      full_name: fullName,
+      must_change_password: true,
+    })
     .eq("id", created.user.id);
   if (roleError) {
     console.error("createCompanyAdmin role update failed:", roleError.message);
@@ -215,4 +220,41 @@ export async function createCompanyAdmin(
 
   refresh();
   return { error: null, ok: "Login created.", tempPassword, email };
+}
+
+// ---------------------------------------------------------------------
+// Reset a company admin's password (new temporary password shown once)
+// ---------------------------------------------------------------------
+export type ResetState = FormState & { tempPassword?: string };
+
+export async function resetCompanyAdminPassword(
+  _prev: ResetState,
+  formData: FormData,
+): Promise<ResetState> {
+  await requireSuperAdmin();
+  const userId = text(formData, "user_id");
+
+  const supabase = await createClient();
+  const { data: target } = await supabase
+    .from("profiles")
+    .select("id, role")
+    .eq("id", userId)
+    .single();
+  if (!target || target.role !== "company_admin") {
+    return { error: "This account can't be reset here." };
+  }
+
+  const tempPassword = randomBytes(9).toString("base64url");
+  const admin = createAdminClient();
+  const { error } = await admin.auth.admin.updateUserById(userId, {
+    password: tempPassword,
+  });
+  if (error) return { error: `Could not reset: ${error.message}` };
+
+  await supabase
+    .from("profiles")
+    .update({ must_change_password: true })
+    .eq("id", userId);
+
+  return { error: null, tempPassword };
 }

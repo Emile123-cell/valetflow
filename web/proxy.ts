@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Runs before every page request:
 // 1. keeps the Supabase login session fresh
-// 2. sends signed-out visitors of /admin to the login page
+// 2. sends signed-out visitors of the dashboards to the login page
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
@@ -34,7 +34,13 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims?.sub);
 
-  if (!signedIn && request.nextUrl.pathname.startsWith("/admin")) {
+  const path = request.nextUrl.pathname;
+  const protectedPath =
+    path.startsWith("/admin") ||
+    path.startsWith("/venue") ||
+    path.startsWith("/set-password");
+
+  if (!signedIn && protectedPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);

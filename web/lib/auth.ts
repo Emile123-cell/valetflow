@@ -15,7 +15,18 @@ export type Profile = {
   id: string;
   fullName: string | null;
   role: Role;
+  companyId: string | null;
+  venueId: string | null;
+  locationId: string | null;
+  mustChangePassword: boolean;
 };
+
+// Where each role lands after signing in.
+export function homeFor(role: Role): string | null {
+  if (role === "super_admin") return "/admin";
+  if (role === "company_admin" || role === "venue_manager") return "/venue";
+  return null;
+}
 
 // Returns the signed-in user's profile, or sends them to the login page.
 export async function getCurrentProfile(): Promise<Profile> {
@@ -28,16 +39,20 @@ export async function getCurrentProfile(): Promise<Profile> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, full_name, role")
+    .select("id, full_name, role, company_id, venue_id, location_id, must_change_password, is_active")
     .eq("id", userId)
     .single();
 
-  if (!profile) redirect("/login");
+  if (!profile || !profile.is_active) redirect("/login");
 
   return {
     id: profile.id as string,
     fullName: profile.full_name as string | null,
     role: profile.role as Role,
+    companyId: profile.company_id as string | null,
+    venueId: profile.venue_id as string | null,
+    locationId: profile.location_id as string | null,
+    mustChangePassword: Boolean(profile.must_change_password),
   };
 }
 
@@ -45,5 +60,16 @@ export async function getCurrentProfile(): Promise<Profile> {
 export async function requireSuperAdmin(): Promise<Profile> {
   const profile = await getCurrentProfile();
   if (profile.role !== "super_admin") redirect("/login?error=no-access");
+  if (profile.mustChangePassword) redirect("/set-password");
+  return profile;
+}
+
+// Company admins and venue managers may continue.
+export async function requireVenueStaff(): Promise<Profile> {
+  const profile = await getCurrentProfile();
+  if (profile.role !== "company_admin" && profile.role !== "venue_manager") {
+    redirect("/login?error=no-access");
+  }
+  if (profile.mustChangePassword) redirect("/set-password");
   return profile;
 }

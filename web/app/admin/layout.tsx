@@ -4,7 +4,7 @@ import { signOut } from "@/app/login/actions";
 const menu = [
   { label: "Overview", href: "/admin", ready: true },
   { label: "Companies", href: "/admin/companies", ready: true },
-  { label: "Price approvals", href: "/admin/approvals", ready: false },
+  { label: "Price approvals", href: "/admin/approvals", ready: true },
   { label: "Settlements and invoices", href: "/admin/settlements", ready: false },
   { label: "Customer care users", href: "/admin/care-users", ready: false },
   { label: "Chatbot knowledge base", href: "/admin/knowledge-base", ready: false },

@@ -7,8 +7,10 @@ import {
   addVenue,
   addLocation,
   createCompanyAdmin,
+  resetCompanyAdminPassword,
   type FormState,
   type AdminState,
+  type ResetState,
 } from "../actions";
 
 const initial: FormState = { error: null };
@@ -126,6 +128,29 @@ export function AddAdminForm({ companyId }: { companyId: string }) {
             This password is shown only once. They&apos;ll be able to change it after signing in.
           </p>
         </div>
+      )}
+    </div>
+  );
+}
+
+const resetInitial: ResetState = { error: null };
+
+export function ResetPasswordButton({ userId }: { userId: string }) {
+  const [state, action, pending] = useActionState(resetCompanyAdminPassword, resetInitial);
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <form action={action}>
+        <input type="hidden" name="user_id" value={userId} />
+        <button type="submit" disabled={pending} className="text-[13px] font-bold text-blue disabled:opacity-60">
+          {pending ? "Resetting…" : "Reset password"}
+        </button>
+      </form>
+      {state.error && <p role="alert" className={ui.error}>{state.error}</p>}
+      {state.tempPassword && (
+        <p role="status" className="rounded-lg bg-white px-3 py-2 text-sm">
+          New temporary password:{" "}
+          <span className="select-all font-mono font-bold">{state.tempPassword}</span>
+        </p>
       )}
     </div>
   );

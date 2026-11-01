@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { homeFor, type Role } from "@/lib/auth";
 
 export type LoginState = { error: string | null };
 
@@ -28,7 +29,7 @@ export async function signIn(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, is_active")
+    .select("role, is_active, must_change_password")
     .eq("id", data.user.id)
     .single();
 
@@ -37,13 +38,14 @@ export async function signIn(
     return { error: "This account is not active." };
   }
 
-  if (profile.role === "super_admin") {
-    redirect("/admin");
+  const home = homeFor(profile.role as Role);
+  if (!home) {
+    await supabase.auth.signOut();
+    return { error: "This account doesn't have dashboard access. Drivers use the mobile app." };
   }
 
-  // Venue and customer care dashboards come in the next steps.
-  await supabase.auth.signOut();
-  return { error: "This account doesn't have dashboard access yet." };
+  if (profile.must_change_password) redirect("/set-password");
+  redirect(home);
 }
 
 export async function signOut() {
