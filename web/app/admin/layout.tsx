@@ -3,7 +3,7 @@ import { signOut } from "@/app/login/actions";
 
 const menu = [
   { label: "Overview", href: "/admin", ready: true },
-  { label: "Companies", href: "/admin/companies", ready: false },
+  { label: "Companies", href: "/admin/companies", ready: true },
   { label: "Price approvals", href: "/admin/approvals", ready: false },
   { label: "Settlements and invoices", href: "/admin/settlements", ready: false },
   { label: "Customer care users", href: "/admin/care-users", ready: false },
@@ -29,7 +29,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
             <Link
               key={item.href}
               href={item.href}
-              className="flex h-11 items-center rounded-[10px] bg-white/12 px-3 text-sm font-bold text-white"
+              className="flex h-11 items-center rounded-[10px] px-3 text-sm font-bold text-white hover:bg-white/12"
             >
               {item.label}
             </Link>
