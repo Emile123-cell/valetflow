@@ -135,3 +135,46 @@ export async function resetStaffPassword(
 
   return { error: null, tempPassword };
 }
+
+// Remove a staff member: they can no longer sign in, and drop off the list.
+// Their past tickets stay in the history.
+export async function removeStaff(
+  _prev: StaffState,
+  formData: FormData,
+): Promise<StaffState> {
+  const profile = await requireVenueStaff();
+  const userId = text(formData, "user_id");
+  if (userId === profile.id) return { error: "You can't remove yourself." };
+  const admin = createAdminClient();
+
+  const { data: target } = await admin
+    .from("profiles")
+    .select("id, role, company_id, venue_id")
+    .eq("id", userId)
+    .single();
+
+  const allowed =
+    target &&
+    target.company_id === profile.companyId &&
+    (target.role === "driver" || target.role === "venue_manager") &&
+    (profile.role === "company_admin" ||
+      (target.role === "driver" && target.venue_id === profile.venueId));
+  if (!allowed) return { error: "You can't remove this person." };
+
+  // Block sign-in at the login level and mark the profile inactive
+  const { error } = await admin.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
+  if (error) return { error: `Could not remove: ${error.message}` };
+  await admin.from("profiles").update({ is_active: false }).eq("id", userId);
+  if (target.role === "driver") {
+    await admin.from("driver_status").update({ state: "off_shift" }).eq("driver_id", userId);
+    // Any job they had in progress goes back to the queue
+    await admin
+      .from("tickets")
+      .update({ status: "requested" })
+      .eq("assigned_driver_id", userId)
+      .eq("status", "accepted");
+  }
+
+  refresh();
+  return { error: null };
+}

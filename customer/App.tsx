@@ -8,6 +8,7 @@ import { colors } from "./src/theme";
 import { strings, type Lang } from "./src/i18n";
 import { isActive, type Customer, type MyTicket } from "./src/types";
 import { SignIn } from "./src/screens/SignIn";
+import { CreatePassword } from "./src/screens/CreatePassword";
 import { TicketScreen } from "./src/screens/TicketScreen";
 import { QrScreen } from "./src/screens/QrScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
@@ -87,6 +88,23 @@ export default function App() {
       <>
         <StatusBar style="dark" />
         <SignIn lang={lang} setLang={setLang} />
+      </>
+    );
+  }
+
+  // Signed in with an email code but no password saved yet (new account or
+  // forgot password): ask for one before opening the app.
+  if (session.user.user_metadata?.password_set !== true) {
+    return (
+      <>
+        <StatusBar style="dark" />
+        <CreatePassword
+          lang={lang}
+          onDone={async () => {
+            const { data } = await supabase.auth.refreshSession();
+            if (data.session) setSession(data.session);
+          }}
+        />
       </>
     );
   }

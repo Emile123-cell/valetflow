@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { ui } from "@/components/ui";
 import type { VenueOption } from "@/lib/venue-scope";
-import { createStaff, resetStaffPassword, type StaffState } from "./actions";
+import { createStaff, resetStaffPassword, removeStaff, type StaffState } from "./actions";
 
 const initial: StaffState = { error: null };
 
@@ -136,5 +136,26 @@ export function ResetStaffButton({ userId }: { userId: string }) {
         </p>
       )}
     </div>
+  );
+}
+
+export function RemoveStaffButton({ userId, name }: { userId: string; name: string }) {
+  const [state, action, pending] = useActionState(removeStaff, initial);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm(`Remove ${name}? They won't be able to sign in any more. Their past tickets stay in the history.`)) {
+          e.preventDefault();
+        }
+      }}
+      className="flex flex-col items-end gap-1"
+    >
+      <input type="hidden" name="user_id" value={userId} />
+      <button type="submit" disabled={pending} className="text-[13px] font-bold text-warn disabled:opacity-60">
+        {pending ? "Removing…" : "Remove"}
+      </button>
+      {state.error && <p role="alert" className="text-xs font-semibold text-warn">{state.error}</p>}
+    </form>
   );
 }

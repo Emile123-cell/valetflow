@@ -3,7 +3,7 @@ import { requireVenueStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { venuesInScope } from "@/lib/venue-scope";
 import { ui } from "@/components/ui";
-import { AddStaffForm, ResetStaffButton } from "./forms";
+import { AddStaffForm, ResetStaffButton, RemoveStaffButton } from "./forms";
 
 export const metadata = { title: "Staff · ValetFlow" };
 
@@ -46,6 +46,7 @@ async function Staff() {
       .from("profiles")
       .select("id, full_name, role, venue_id, location_id, is_active")
       .in("role", ["driver", "venue_manager"])
+      .eq("is_active", true)
       .order("full_name"),
     supabase.from("driver_status").select("driver_id, state"),
   ]);
@@ -91,7 +92,12 @@ async function Staff() {
                     )}
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    {(isCompanyAdmin || p.role === "driver") && <ResetStaffButton userId={p.id} />}
+                    {(isCompanyAdmin || p.role === "driver") && p.id !== profile.id && (
+                      <div className="flex flex-col items-end gap-2">
+                        <ResetStaffButton userId={p.id} />
+                        <RemoveStaffButton userId={p.id} name={p.full_name ?? "this person"} />
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
