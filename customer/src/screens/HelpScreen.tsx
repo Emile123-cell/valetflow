@@ -3,8 +3,8 @@ import { FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, Sc
 import { supabase } from "../supabase";
 import { Button } from "../components/Button";
 import { colors, s } from "../theme";
-import { strings, type Lang } from "../i18n";
-import type { MyConversation, MyTicket } from "../types";
+import { strings, qar, type Lang } from "../i18n";
+import { isActive, type MyConversation, type MyTicket } from "../types";
 
 type Message = { id: number; body: string; sender_type: "bot" | "customer" | "agent"; created_at: string };
 
@@ -87,9 +87,8 @@ export function HelpScreen({
     );
   }
 
-  return (
-    <View style={s.screen}>
-      <View style={{ paddingHorizontal: 20, paddingTop: 64, paddingBottom: 12, gap: 6 }}>
+  const header = (
+    <View style={{ paddingHorizontal: 4, paddingTop: 48, paddingBottom: 4, gap: 6 }}>
         <Text style={[s.h1, align]}>{t.helpTitle}</Text>
         <Text style={[s.muted, align]}>{t.helpSub}</Text>
         <Button
@@ -101,10 +100,24 @@ export function HelpScreen({
           }}
           style={{ marginTop: 10 }}
         />
+        <Assistant
+          lang={lang}
+          tickets={tickets}
+          onReport={() => {
+            setTicketId(tickets.find(isActive)?.id ?? tickets[0]?.id ?? null);
+            setComposing(true);
+          }}
+        />
       </View>
+  );
+
+  return (
+    <View style={s.screen}>
       <FlatList
         data={conversations}
         keyExtractor={(x) => x.id}
+        ListHeaderComponent={header}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={<Text style={[s.muted, { textAlign: "center", marginTop: 24 }]}>{t.noConversations}</Text>}
@@ -302,5 +315,84 @@ function Thread({
         </View>
       </View>
     </KeyboardAvoidingView>
+  );
+}
+
+// Words that point to a question about the guest's own car or fees.
+const STATUS_WORDS = ["where", "status", "ready", "car", "waiting", "أين", "حالة", "جاهزة", "سيارتي", "متى"];
+const FEE_WORDS = ["fee", "cost", "price", "pay", "much", "late", "charge", "رسوم", "سعر", "كم", "تكلفة", "دفع", "تأخير"];
+
+type Answer = { title: string; body: string };
+
+// The guest assistant (BR-12): answers about the guest's own car and fees
+// from their ticket, then from the help articles; otherwise points to care.
+function Assistant({ lang, tickets, onReport }: { lang: Lang; tickets: MyTicket[]; onReport: () => void }) {
+  const t = strings[lang];
+  const rtl = lang === "ar";
+  const align = { textAlign: rtl ? ("right" as const) : ("left" as const), writingDirection: rtl ? ("rtl" as const) : ("ltr" as const) };
+  const [question, setQuestion] = useState("");
+  const [answers, setAnswers] = useState<Answer[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function ask() {
+    const q = question.trim();
+    if (!q) return;
+    setBusy(true);
+    const lower = q.toLowerCase();
+    const has = (words: string[]) => words.some((w) => lower.includes(w));
+    const active = tickets.find(isActive);
+    const found: Answer[] = [];
+
+    if (has(STATUS_WORDS)) {
+      found.push(
+        active
+          ? { title: t.yourCar, body: [t.titles[active.status], t.subs[active.status]].filter(Boolean).join(". ") }
+          : { title: t.yourCar, body: t.noActiveCar },
+      );
+    }
+    if (has(FEE_WORDS) && active) {
+      found.push({
+        title: t.yourFees,
+        body: `${t.feeLine(qar(Number(active.valet_fee_qar), lang), active.grace_minutes, qar(Number(active.late_fee_qar), lang))} ${t.dueNow(qar(Number(active.amount_due), lang))}`,
+      });
+    }
+
+    const { data } = await supabase.rpc("search_help", { p_query: q, p_lang: lang });
+    if (Array.isArray(data)) {
+      for (const a of data as { title: string; body: string }[]) found.push({ title: a.title, body: a.body });
+    }
+    setAnswers(found);
+    setBusy(false);
+  }
+
+  return (
+    <View style={[s.card, { marginTop: 12, gap: 10 }]}>
+      <Text style={[{ fontSize: 16, fontWeight: "800", color: colors.navy }, align]}>{t.askTitle}</Text>
+      <TextInput
+        style={[s.input, align]}
+        value={question}
+        onChangeText={setQuestion}
+        placeholder={t.askPlaceholder}
+        onSubmitEditing={ask}
+        returnKeyType="search"
+        maxLength={300}
+        accessibilityLabel={t.askTitle}
+      />
+      <Button title={busy ? t.asking : t.ask} onPress={ask} busy={busy} />
+      {answers !== null &&
+        (answers.length === 0 ? (
+          <View style={{ gap: 8 }}>
+            <Text style={[s.muted, align]}>{t.noAnswer}</Text>
+            <Button title={t.reportBtn} variant="ghost" onPress={onReport} />
+          </View>
+        ) : (
+          answers.map((a, i) => (
+            <View key={`${i}-${a.title}`} style={{ gap: 2 }}>
+              <Text style={[{ fontSize: 14, fontWeight: "800", color: colors.navy }, align]}>{a.title}</Text>
+              <Text style={[{ fontSize: 14, color: colors.navy, lineHeight: 20 }, align]}>{a.body}</Text>
+            </View>
+          ))
+        ))}
+    </View>
   );
 }

@@ -10,7 +10,7 @@ const menu = [
   { label: "Customer care", href: "/care", ready: true },
   { label: "Customer care users", href: "/admin/care-users", ready: true },
   { label: "Settlements and invoices", href: "/admin/settlements", ready: false },
-  { label: "Chatbot knowledge base", href: "/admin/knowledge-base", ready: false },
+  { label: "Chatbot knowledge base", href: "/admin/knowledge-base", ready: true },
 ];
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
