@@ -13,8 +13,9 @@ import { TicketScreen } from "./src/screens/TicketScreen";
 import { QrScreen } from "./src/screens/QrScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { HelpScreen } from "./src/screens/HelpScreen";
 
-type Tab = "ticket" | "history" | "qr" | "profile";
+type Tab = "ticket" | "history" | "qr" | "help" | "profile";
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -22,6 +23,8 @@ export default function App() {
   const [tickets, setTickets] = useState<MyTicket[]>([]);
   const [tab, setTab] = useState<Tab>("ticket");
   const [lang, setLangState] = useState<Lang>("en");
+  const [reportTicketId, setReportTicketId] = useState<string | null>(null);
+  const clearReport = useCallback(() => setReportTicketId(null), []);
   const t = strings[lang];
 
   // Remember the chosen language on this phone
@@ -113,6 +116,7 @@ export default function App() {
     { key: "ticket", label: t.tabTicket },
     { key: "history", label: t.tabHistory },
     { key: "qr", label: t.tabQr },
+    { key: "help", label: t.tabHelp },
     { key: "profile", label: t.tabProfile },
   ];
   if (lang === "ar") tabs.reverse();
@@ -124,7 +128,20 @@ export default function App() {
       <StatusBar style={darkTop ? "light" : "dark"} />
       <View style={{ flex: 1 }}>
         {tab === "ticket" && <TicketScreen lang={lang} active={active} refresh={loadTickets} goQr={() => setTab("qr")} />}
-        {tab === "history" && <HistoryScreen lang={lang} past={past} refresh={loadTickets} />}
+        {tab === "history" && (
+          <HistoryScreen
+            lang={lang}
+            past={past}
+            refresh={loadTickets}
+            onReport={(id) => {
+              setReportTicketId(id);
+              setTab("help");
+            }}
+          />
+        )}
+        {tab === "help" && (
+          <HelpScreen lang={lang} tickets={tickets} startTicketId={reportTicketId} clearStart={clearReport} />
+        )}
         {tab === "qr" && <QrScreen lang={lang} token={customer.qr_token} />}
         {tab === "profile" && <ProfileScreen lang={lang} setLang={setLang} customer={customer} reload={loadCustomer} />}
       </View>
