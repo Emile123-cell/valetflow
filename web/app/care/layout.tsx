@@ -20,6 +20,12 @@ export default function CareLayout({ children }: LayoutProps<"/care">) {
         >
           Trip lookup
         </Link>
+        <Link
+          href="/care/inbox"
+          className="flex h-11 items-center rounded-[10px] px-3 text-sm font-bold text-white hover:bg-white/12"
+        >
+          Inbox
+        </Link>
         <div className="flex-1" />
         <form action={signOut}>
           <button
