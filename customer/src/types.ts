@@ -34,3 +34,13 @@ export type MyTicket = {
 export function isActive(t: MyTicket): boolean {
   return t.status !== "completed" && t.status !== "cancelled";
 }
+
+export type MyConversation = {
+  id: string;
+  ticket_id: string | null;
+  ticket_code: string | null;
+  status: "bot" | "waiting_agent" | "with_agent" | "closed";
+  last_message_at: string;
+  last_message: string | null;
+  last_sender: "bot" | "customer" | "agent" | null;
+};

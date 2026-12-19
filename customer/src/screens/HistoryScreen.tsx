@@ -1,10 +1,20 @@
 import { useState } from "react";
-import { FlatList, RefreshControl, Text, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { colors, s } from "../theme";
 import { strings, qar, type Lang } from "../i18n";
 import type { MyTicket } from "../types";
 
-export function HistoryScreen({ lang, past, refresh }: { lang: Lang; past: MyTicket[]; refresh: () => Promise<void> }) {
+export function HistoryScreen({
+  lang,
+  past,
+  refresh,
+  onReport,
+}: {
+  lang: Lang;
+  past: MyTicket[];
+  refresh: () => Promise<void>;
+  onReport: (ticketId: string) => void;
+}) {
   const t = strings[lang];
   const rtl = lang === "ar";
   const align = { textAlign: rtl ? ("right" as const) : ("left" as const), writingDirection: rtl ? ("rtl" as const) : ("ltr" as const) };
@@ -34,6 +44,9 @@ export function HistoryScreen({ lang, past, refresh }: { lang: Lang; past: MyTic
                 <Text style={[{ fontSize: 13, color: colors.muted, marginTop: 2 }, align]}>
                   {date} · {item.plate_number}
                 </Text>
+                <Pressable accessibilityRole="button" onPress={() => onReport(item.id)} style={{ paddingTop: 8 }}>
+                  <Text style={[{ fontSize: 13, fontWeight: "700", color: colors.blue }, align]}>{t.reportThis}</Text>
+                </Pressable>
               </View>
               <View style={{ alignItems: rtl ? "flex-start" : "flex-end" }}>
                 <Text style={{ fontSize: 15, fontWeight: "800", color: colors.navy }}>{qar(total, lang)}</Text>
