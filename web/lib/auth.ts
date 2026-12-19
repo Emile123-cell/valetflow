@@ -45,6 +45,11 @@ export async function getCurrentProfile(): Promise<Profile> {
 
   if (!profile || !profile.is_active) redirect("/login");
 
+  // False when the person's company is suspended: the database has already
+  // cut their access, so end the visit here too (BRU-12).
+  const { data: accessOk } = await supabase.rpc("my_access_ok");
+  if (accessOk !== true) redirect("/login?error=suspended");
+
   return {
     id: profile.id as string,
     fullName: profile.full_name as string | null,

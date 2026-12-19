@@ -37,10 +37,12 @@ export async function onboardCompany(
   const contactEmail = text(formData, "contact_email");
   const contactPhone = text(formData, "contact_phone");
   const commission = parseCommission(text(formData, "commission_pct"));
+  const minCommission = parseMoney(text(formData, "min_commission_qar"));
   const subscription = parseMoney(text(formData, "subscription_fee_qar"));
 
   if (!name) return { error: "Enter the company name." };
   if (commission === null) return { error: "Commission must be between 0 and 100." };
+  if (minCommission === null) return { error: "Minimum commission must be 0 or more." };
   if (subscription === null) return { error: "Subscription must be 0 or more." };
 
   const supabase = await createClient();
@@ -60,6 +62,7 @@ export async function onboardCompany(
   const { error: termsError } = await supabase.from("company_terms").insert({
     company_id: company.id,
     commission_pct: commission,
+    min_commission_qar: minCommission,
     subscription_fee_qar: subscription,
   });
   if (termsError) {
@@ -80,14 +83,17 @@ export async function saveTerms(
 
   const companyId = text(formData, "company_id");
   const commission = parseCommission(text(formData, "commission_pct"));
+  const minCommission = parseMoney(text(formData, "min_commission_qar"));
   const subscription = parseMoney(text(formData, "subscription_fee_qar"));
   if (commission === null) return { error: "Commission must be between 0 and 100." };
+  if (minCommission === null) return { error: "Minimum commission must be 0 or more." };
   if (subscription === null) return { error: "Subscription must be 0 or more." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("company_terms").upsert({
     company_id: companyId,
     commission_pct: commission,
+    min_commission_qar: minCommission,
     subscription_fee_qar: subscription,
     updated_at: new Date().toISOString(),
   });

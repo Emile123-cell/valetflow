@@ -35,6 +35,10 @@ export function OnboardForm() {
           <input id="commission_pct" name="commission_pct" type="number" min="0" max="100" step="0.01" required className={ui.input} />
         </div>
         <div>
+          <label htmlFor="min_commission_qar" className={ui.label}>Minimum commission per ticket (QAR)</label>
+          <input id="min_commission_qar" name="min_commission_qar" type="number" min="0" step="0.01" defaultValue="0" className={ui.input} />
+        </div>
+        <div>
           <label htmlFor="subscription_fee_qar" className={ui.label}>Monthly subscription (QAR)</label>
           <input id="subscription_fee_qar" name="subscription_fee_qar" type="number" min="0" step="0.01" defaultValue="0" className={ui.input} />
         </div>

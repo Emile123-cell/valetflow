@@ -38,6 +38,12 @@ export async function signIn(
     return { error: "This account is not active." };
   }
 
+  const { data: accessOk } = await supabase.rpc("my_access_ok");
+  if (accessOk !== true) {
+    await supabase.auth.signOut();
+    return { error: "This company's account is suspended. Contact ValetFlow." };
+  }
+
   const home = homeFor(profile.role as Role);
   if (!home) {
     await supabase.auth.signOut();

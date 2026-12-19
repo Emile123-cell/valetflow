@@ -1,0 +1,22 @@
+name: Database checks
+
+# Runs the money-rule and access checks in supabase/tests against every
+# migration, on a throwaway Postgres (no Supabase project is touched).
+on:
+  pull_request:
+    paths: ["supabase/**"]
+  push:
+    branches: [main]
+    paths: ["supabase/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run database checks
+        run: supabase/tests/run.sh

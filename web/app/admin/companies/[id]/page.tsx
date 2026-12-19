@@ -16,7 +16,7 @@ type Company = {
   status: "active" | "suspended";
   contact_email: string | null;
   contact_phone: string | null;
-  company_terms: { commission_pct: number; subscription_fee_qar: number } | null;
+  company_terms: { commission_pct: number; min_commission_qar: number; subscription_fee_qar: number } | null;
   venues: {
     id: string;
     name: string;
@@ -52,7 +52,7 @@ async function CompanyDetails({
     supabase
       .from("companies")
       .select(
-        "id, name, name_ar, status, contact_email, contact_phone, company_terms(commission_pct, subscription_fee_qar), venues(id, name, name_ar, created_at, locations(id, name, created_at))",
+        "id, name, name_ar, status, contact_email, contact_phone, company_terms(commission_pct, min_commission_qar, subscription_fee_qar), venues(id, name, name_ar, created_at, locations(id, name, created_at))",
       )
       .eq("id", id)
       .maybeSingle(),
@@ -166,6 +166,7 @@ async function CompanyDetails({
           <TermsForm
             companyId={company.id}
             commission={company.company_terms ? Number(company.company_terms.commission_pct) : null}
+            minCommission={company.company_terms ? Number(company.company_terms.min_commission_qar) : null}
             subscription={company.company_terms ? Number(company.company_terms.subscription_fee_qar) : null}
           />
         </section>
