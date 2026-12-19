@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { Linking, RefreshControl, ScrollView, Text, View } from "react-native";
 import { supabase } from "../supabase";
+import { WEB_URL } from "../config";
 import { Button } from "../components/Button";
 import { colors, s } from "../theme";
 import { strings, qar, type Lang } from "../i18n";
@@ -33,6 +34,37 @@ export function TicketScreen({
   }, []);
 
   const ticket = active[0];
+  const [paying, setPaying] = useState(false);
+  const [payNote, setPayNote] = useState<string | null>(null);
+
+  // Card checkout: the web server works out the amount and opens the
+  // gateway's page (the DEMO page while testing) in the phone's browser.
+  async function payByCard() {
+    if (!ticket || !WEB_URL) return;
+    setError(null);
+    setPaying(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const res = await fetch(`${WEB_URL.replace(/\/$/, "")}/api/pay/checkout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${data.session?.access_token ?? ""}`,
+        },
+        body: JSON.stringify({ ticketId: ticket.id }),
+      });
+      const body = (await res.json()) as { url?: string; provider?: string };
+      if (!res.ok || !body.url) {
+        setError(t.payUnavailable);
+      } else {
+        setPayNote(t.payBack);
+        await Linking.openURL(body.url);
+      }
+    } catch {
+      setError(t.payUnavailable);
+    }
+    setPaying(false);
+  }
 
   async function bring() {
     if (!ticket) return;
@@ -142,6 +174,10 @@ export function TicketScreen({
             <Button title={busy ? t.requesting : t.bring} variant="blue" busy={busy} onPress={bring} />
           </>
         )}
+        {!!WEB_URL && !ticket.paid && ticket.status !== "parked" && (
+          <Button title={paying ? t.payOpening : t.payCardDemo} variant="navy" busy={paying} onPress={payByCard} />
+        )}
+        {payNote && !ticket.paid && <Text style={[s.muted, { fontSize: 13, textAlign: "center" }]}>{payNote}</Text>}
         <Text style={[s.muted, { fontSize: 13, textAlign: "center" }]}>{t.payCash}</Text>
       </View>
     </ScrollView>
