@@ -40,6 +40,7 @@ export async function proxy(request: NextRequest) {
   const protectedPath =
     path.startsWith("/admin") ||
     path.startsWith("/venue") ||
+    path.startsWith("/care") ||
     path.startsWith("/set-password");
 
   if (!signedIn && protectedPath) {

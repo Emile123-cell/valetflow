@@ -30,7 +30,7 @@ supabase/tests/run.sh
 
 Needs Postgres 15+ installed locally (no Docker, no Supabase project). It
 applies every migration to a throwaway database and runs
-`supabase/tests/pilot_acceptance.sql`: 68 checks covering the commission
+`supabase/tests/pilot_acceptance.sql`: 68 checks (87 with the screens branch) covering the commission
 rules, posting at hand-over, late fee window, waiver once, refund once,
 payouts, hidden money, tenant isolation and suspension. GitHub runs the same
 checks on every pull request that touches `supabase/`.
@@ -65,9 +65,16 @@ checks on every pull request that touches `supabase/`.
    venues propose a fee for the super admin to approve.
 6. **Privacy policy text**, and whether the pilot needs Arabic.
 
-## Not in this branch
+## Screens (second branch)
 
-- Screens for refunds, waivers, payouts and the transaction log (the
-  database functions are ready; the screens come next).
-- The driver app does not yet show a "suspended" message; its data simply
-  stops loading.
+| BRD item | Where |
+| --- | --- |
+| FR-A4 transaction log with filters and CSV export | Admin > Transactions |
+| FR-A5 payouts, blocked above what is owed | Admin > Payouts |
+| FR-A6 add, deactivate and reactivate care agents | Admin > Customer care users |
+| FR-C2, FR-C3 trip lookup, refund, waive late fee | Customer care (`/care`, care agents sign in on the same page) |
+| FR-T4 company earnings: owed, today, 7 days, payouts, per-trip share | Venue dashboard > Earnings (company admin only) |
+
+Still to build: the care inbox and guest chat (BR-11), the chatbot (BR-12),
+Arabic, and a "suspended" message in the driver app (its data simply stops
+loading today).

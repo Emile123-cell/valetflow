@@ -25,6 +25,7 @@ export type Profile = {
 export function homeFor(role: Role): string | null {
   if (role === "super_admin") return "/admin";
   if (role === "company_admin" || role === "venue_manager") return "/venue";
+  if (role === "customer_care") return "/care";
   return null;
 }
 
@@ -65,6 +66,16 @@ export async function getCurrentProfile(): Promise<Profile> {
 export async function requireSuperAdmin(): Promise<Profile> {
   const profile = await getCurrentProfile();
   if (profile.role !== "super_admin") redirect("/login?error=no-access");
+  if (profile.mustChangePassword) redirect("/set-password");
+  return profile;
+}
+
+// Customer care agents (and the platform owner) may continue.
+export async function requireCare(): Promise<Profile> {
+  const profile = await getCurrentProfile();
+  if (profile.role !== "customer_care" && profile.role !== "super_admin") {
+    redirect("/login?error=no-access");
+  }
   if (profile.mustChangePassword) redirect("/set-password");
   return profile;
 }
