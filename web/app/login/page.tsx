@@ -33,6 +33,8 @@ async function LoginWithNotice({
   const notice =
     params.error === "no-access"
       ? "This account doesn't have access to that page."
-      : undefined;
+      : params.error === "suspended"
+        ? "This company's account is suspended. Contact ValetFlow."
+        : undefined;
   return <LoginForm notice={notice} />;
 }

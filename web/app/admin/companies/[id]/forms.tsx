@@ -18,10 +18,12 @@ const initial: FormState = { error: null };
 export function TermsForm({
   companyId,
   commission,
+  minCommission,
   subscription,
 }: {
   companyId: string;
   commission: number | null;
+  minCommission: number | null;
   subscription: number | null;
 }) {
   const [state, action, pending] = useActionState(saveTerms, initial);
@@ -31,6 +33,10 @@ export function TermsForm({
       <div>
         <label htmlFor="commission_pct" className={ui.label}>Commission per ticket (%)</label>
         <input id="commission_pct" name="commission_pct" type="number" min="0" max="100" step="0.01" required defaultValue={commission ?? ""} className={ui.input} />
+      </div>
+      <div>
+        <label htmlFor="min_commission_qar" className={ui.label}>Minimum commission per ticket (QAR)</label>
+        <input id="min_commission_qar" name="min_commission_qar" type="number" min="0" step="0.01" defaultValue={minCommission ?? 0} className={ui.input} />
       </div>
       <div>
         <label htmlFor="subscription_fee_qar" className={ui.label}>Monthly subscription (QAR)</label>

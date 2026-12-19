@@ -5,6 +5,7 @@ const menu = [
   { label: "Live board", href: "/venue" },
   { label: "Prices", href: "/venue/prices" },
   { label: "Staff", href: "/venue/staff" },
+  { label: "Earnings", href: "/venue/earnings" },
 ];
 
 export default function VenueLayout({ children }: LayoutProps<"/venue">) {
@@ -26,9 +27,6 @@ export default function VenueLayout({ children }: LayoutProps<"/venue">) {
             {item.label}
           </Link>
         ))}
-        <span className="flex h-11 items-center justify-between rounded-[10px] px-3 text-sm font-semibold text-[#8A98B8]">
-          Earnings and reports <span className="text-[11px] font-bold">Soon</span>
-        </span>
         <div className="flex-1" />
         <form action={signOut}>
           <button

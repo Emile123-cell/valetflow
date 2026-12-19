@@ -43,20 +43,18 @@ async function Overview() {
   const supabase = await createClient();
   const since = startOfTodayInQatar();
 
-  const [tickets, payments, earnings, pendingPrices, companies] =
+  const [tickets, ledger, pendingPrices, companies] =
     await Promise.all([
       supabase
         .from("tickets")
         .select("id", { count: "exact", head: true })
         .gte("created_at", since),
+      // Money posted today (cars handed over), net of refunds and waivers.
+      // Gross is read from the ledger, which only the super admin can see.
       supabase
-        .from("payments")
-        .select("amount_total_qar")
-        .eq("status", "paid")
-        .gte("paid_at", since),
-      supabase
-        .from("platform_earnings")
-        .select("commission_qar")
+        .from("ledger_entries")
+        .select("gross_qar, commission_qar")
+        .neq("entry_type", "payout")
         .gte("created_at", since),
       supabase
         .from("price_plans")
@@ -68,11 +66,11 @@ async function Overview() {
         .order("name"),
     ]);
 
-  const collected = (payments.data ?? []).reduce(
-    (sum, p) => sum + Number(p.amount_total_qar),
+  const collected = (ledger.data ?? []).reduce(
+    (sum, e) => sum + Number(e.gross_qar),
     0,
   );
-  const commission = (earnings.data ?? []).reduce(
+  const commission = (ledger.data ?? []).reduce(
     (sum, e) => sum + Number(e.commission_qar),
     0,
   );
