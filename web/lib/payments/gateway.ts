@@ -1,4 +1,5 @@
 import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // ---------------------------------------------------------------------
 // Payment gateway: one interface, so the Qatar gateway can be chosen later
@@ -20,9 +21,11 @@ import "server-only";
 
 export type CheckoutRequest = {
   ticketId: string;
+  customerId: string;
   amountQar: number;
   description: string;
-  returnUrl: string;
+  // Absolute address of this web app, used to build the checkout page link
+  baseUrl: string;
 };
 
 export type CheckoutSession = {
@@ -61,13 +64,53 @@ class NotConfiguredGateway implements PaymentGateway {
   }
 }
 
+// DEMO gateway: no money moves and no card details are ever asked for.
+// The checkout page offers two buttons, "Simulate successful payment" and
+// "Simulate declined card", and a success records the payment exactly as a
+// real gateway would (same ledger entries), with a gateway reference that
+// starts with "demo_" so it can always be told apart.
+class DemoGateway implements PaymentGateway {
+  readonly name = "demo";
+
+  async createCheckout(request: CheckoutRequest): Promise<CheckoutSession> {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("payment_sessions")
+      .insert({
+        ticket_id: request.ticketId,
+        customer_id: request.customerId,
+        provider: this.name,
+        amount_qar: request.amountQar,
+      })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error("Could not open a demo checkout.");
+    return {
+      gatewayRef: `demo_${data.id}`,
+      paymentUrl: `${request.baseUrl.replace(/\/$/, "")}/pay/demo/${data.id}`,
+    };
+  }
+
+  async verifyWebhook(): Promise<VerifiedPayment | null> {
+    // The demo page completes payments itself; there is no webhook.
+    return null;
+  }
+
+  async refund(): Promise<void> {
+    // Nothing to send back: no money moved. The ledger reversal is enough.
+  }
+}
+
 // PAYMENT_GATEWAY names the provider once one is chosen and its adapter is
 // added here. Its keys go in environment variables, never in the code.
+// "demo" turns on the DEMO gateway for testing; never use it in production.
 export function getGateway(): PaymentGateway {
   const provider = process.env.PAYMENT_GATEWAY ?? "";
   switch (provider) {
     case "":
       return new NotConfiguredGateway();
+    case "demo":
+      return new DemoGateway();
     default:
       throw new Error(`Unknown PAYMENT_GATEWAY "${provider}".`);
   }
