@@ -44,6 +44,7 @@ create policy "super admin reads invoices" on public.subscription_invoices
   for select to authenticated using (private.is_super_admin());
 
 -- Issued and paid amounts can't change (send it back to draft first)
+-- (total_due_qar is computed from the others and isn't known yet in a trigger)
 create or replace function private.billing_is_locked() returns trigger
 language plpgsql set search_path = ''
 as $$
@@ -53,8 +54,8 @@ begin
     raise exception 'An issued bill can''t be deleted';
   end if;
   if old.status <> 'draft' and new.status <> 'draft'
-     and (to_jsonb(new) - '{status,paid_at,paid_reference}'::text[])
-         is distinct from (to_jsonb(old) - '{status,paid_at,paid_reference}'::text[]) then
+     and (to_jsonb(new) - '{status,paid_at,paid_reference,total_due_qar}'::text[])
+         is distinct from (to_jsonb(old) - '{status,paid_at,paid_reference,total_due_qar}'::text[]) then
     raise exception 'An issued bill can''t be changed';
   end if;
   return new;
