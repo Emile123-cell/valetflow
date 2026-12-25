@@ -3,9 +3,11 @@ import { signOut } from "@/app/login/actions";
 
 const menu = [
   { label: "Live board", href: "/venue" },
+  { label: "Payments", href: "/venue/payments" },
   { label: "Prices", href: "/venue/prices" },
   { label: "Staff", href: "/venue/staff" },
-  { label: "Earnings", href: "/venue/earnings" },
+  { label: "Revenue", href: "/venue/earnings" },
+  { label: "Billing", href: "/venue/billing" },
 ];
 
 export default function VenueLayout({ children }: LayoutProps<"/venue">) {

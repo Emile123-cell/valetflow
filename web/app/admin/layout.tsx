@@ -9,7 +9,7 @@ const menu = [
   { label: "Payouts", href: "/admin/payouts", ready: true },
   { label: "Customer care", href: "/care", ready: true },
   { label: "Customer care users", href: "/admin/care-users", ready: true },
-  { label: "Settlements and invoices", href: "/admin/settlements", ready: false },
+  { label: "Settlements and invoices", href: "/admin/settlements", ready: true },
   { label: "Chatbot knowledge base", href: "/admin/knowledge-base", ready: false },
 ];
 
