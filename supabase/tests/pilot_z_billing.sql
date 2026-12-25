@@ -111,6 +111,9 @@ select tests.ready_car('E 1', 1), tests.ready_car('E 2', 4), tests.ready_car('E 
        tests.ready_car('E 4', 1, '30000000-0000-0000-0000-0000000000ee'), tests.ready_car('E 5', 1),
        tests.ready_car('E 6', 1), tests.ready_car('E 7', 1), tests.ready_car('E 8', 1);
 
+-- E 1 is this driver's own job, so only the missing payment stops it
+insert into public.driver_status (driver_id, state) values ('00000000-0000-0000-0000-0000000000e2', 'available');
+update public.tickets set assigned_driver_id = '00000000-0000-0000-0000-0000000000e2' where id = tests.last_ticket('E 1');
 select tests.as_driver_e();
 select tests.throws($$update public.tickets set status = 'completed' where id = tests.last_ticket('E 1')$$,
                     'Record the payment', 'An unpaid ticket can''t be completed (PAY-06)');
@@ -122,7 +125,7 @@ select tests.eq(public.amount_due(tests.last_ticket('E 2')), 31.00::numeric,
 select tests.throws($$select public.mark_complimentary(tests.last_ticket('E 3'), 'x')$$, 'Only a venue manager',
                     'A driver can''t make a ticket complimentary');
 select tests.throws($$update public.tickets set status = 'cancelled', cancel_reason = 'x' where id = tests.last_ticket('E 3')$$,
-                    'Invalid status change', 'A requested ticket can''t be cancelled to avoid payment (TCK-02)');
+                    'Only a venue manager', 'A driver can''t cancel a ticket');
 select public.record_cash_payment(tests.last_ticket('E 1'), 50);
 select public.record_cash_payment(tests.last_ticket('E 2'));
 select tests.logout();
@@ -131,6 +134,8 @@ select tests.eq((select amount_total_qar || '/' || amount_received_qar || '/' ||
                 '20.50/50.00/true', 'QAR 50 received for QAR 20.50: only the amount due counts (PAY-07)');
 
 select tests.as_manager_e();
+select tests.throws($$update public.tickets set status = 'cancelled', cancel_reason = 'x' where id = tests.last_ticket('E 3')$$,
+                    'Invalid status change', 'A requested ticket can''t be cancelled to avoid payment (TCK-02)');
 select tests.eq((select count(*)::int from public.cash_desk() where status = 'ready'), 8, 'Cash desk lists the ready cars');
 select tests.throws($$select public.mark_complimentary(tests.last_ticket('E 1'), 'VIP')$$, 'already paid',
                     'A paid ticket can''t become complimentary');

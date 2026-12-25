@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-type Status = "parked" | "requested" | "accepted" | "retrieving" | "ready";
+type Status = "checked_in" | "parked" | "requested" | "accepted" | "retrieving" | "ready";
 
 type Ticket = {
   ticket_code: string;
@@ -17,9 +17,11 @@ type Ticket = {
   location_name: string;
   location_name_ar: string | null;
   valet_fee_qar: number;
-  grace_minutes: number;
-  late_fee_qar: number;
-  ready_at: string | null;
+  included_hours: number | null;
+  late_fee_at: string | null;
+  amount_due: number;
+  paid: boolean;
+  complimentary: boolean;
 };
 
 type Lang = "en" | "ar";
@@ -27,76 +29,84 @@ type Lang = "en" | "ar";
 const T = {
   en: {
     getApp: "Get the ValetFlow app",
-    getAppSub: "Faster requests, saved cards, Face ID",
+    getAppSub: "Request your car and see past visits",
+    soon: "coming soon",
     noDownload: "No download needed to use this page",
     plate: "Plate",
-    parkedBadge: "Parked",
+    badges: { checked_in: "With the valet", parked: "Parked", requested: "Requested", accepted: "Accepted", retrieving: "Accepted", ready: "Ready" },
     ticket: "Ticket",
     fee: "Valet fee",
-    freeWait: "Free wait",
-    min: "min",
+    included: "Included time",
+    hours: (n: number) => (n === 1 ? "1 hour" : `${n} hours`),
     bring: "Bring my car",
     requesting: "Sending…",
     payNote: "Pay by cash to the driver when you collect your car.",
     titles: {
+      checked_in: "Your car is with the valet",
       parked: "Your car is parked",
       requested: "Your request is in",
-      accepted: "A driver is on it",
+      accepted: "A driver accepted your request",
       retrieving: "Your car is on the way",
-      ready: "Your car is ready",
+      ready: "Your car is at the entrance",
     },
     subs: {
+      checked_in: "The driver is parking it. You can request it once it's parked.",
+      parked: "Request your car about 10 minutes before you leave.",
       requested: "Waiting for the next free driver.",
-      accepted: "Your driver is heading to your car.",
-      retrieving: "It will be at the pickup point shortly.",
-      ready: "Please come to the pickup point.",
+      accepted: "Your driver is bringing your car.",
+      retrieving: "It will be at the entrance shortly.",
+      ready: "Please come to the entrance.",
     },
-    steps: ["Requested", "Driver assigned", "On the way", "Ready"],
-    freeLeft: "free waiting left",
-    lateNow: "Free waiting time is over. A late fee applies.",
-    lateNote: (fee: string) => `After that, a late fee of ${fee} applies.`,
+    steps: ["Requested", "Accepted", "Ready at entrance"],
+    freeLeft: "left before the late fee",
+    lateNow: "The included time is over. The late fee is in the amount due.",
     due: "Amount due",
-    missingTitle: "No car on this card",
-    missingSub: "This card isn't linked to a parked car right now. If you just handed over your keys, ask the valet to scan your card.",
+    paid: "Paid",
+    complimentary: "Complimentary",
+    missingTitle: "This card is not in use",
+    missingSub: "If you just handed over your keys, ask the valet to scan your card.",
     error: "Couldn't reach the server. Check your connection.",
-    help: "Need help?",
     other: "العربية",
   },
   ar: {
     getApp: "حمّل تطبيق ValetFlow",
-    getAppSub: "طلب أسرع، بطاقات محفوظة، وبصمة الوجه",
+    getAppSub: "اطلب سيارتك وتابع زياراتك السابقة",
+    soon: "قريبًا",
     noDownload: "لا حاجة لتحميل التطبيق لاستخدام هذه الصفحة",
     plate: "رقم اللوحة",
-    parkedBadge: "مركونة",
+    badges: { checked_in: "لدى الموظف", parked: "مركونة", requested: "مطلوبة", accepted: "مقبولة", retrieving: "مقبولة", ready: "جاهزة" },
     ticket: "التذكرة",
     fee: "رسوم الخدمة",
-    freeWait: "انتظار مجاني",
-    min: "دقيقة",
+    included: "المدة المشمولة",
+    hours: (n: number) => `${n} ساعة`,
     bring: "أحضر سيارتي",
     requesting: "جارٍ الإرسال…",
     payNote: "ادفع نقدًا للسائق عند استلام سيارتك.",
     titles: {
+      checked_in: "سيارتك لدى خدمة صف السيارات",
       parked: "سيارتك مركونة",
       requested: "تم استلام طلبك",
-      accepted: "تم تعيين سائق",
+      accepted: "قبِل سائق طلبك",
       retrieving: "سيارتك في الطريق",
-      ready: "سيارتك جاهزة",
+      ready: "سيارتك عند المدخل",
     },
     subs: {
+      checked_in: "السائق يركنها الآن. يمكنك طلبها بعد ركنها.",
+      parked: "اطلب سيارتك قبل مغادرتك بحوالي 10 دقائق.",
       requested: "بانتظار أول سائق متاح.",
-      accepted: "السائق في طريقه إلى سيارتك.",
-      retrieving: "ستصل إلى نقطة الاستلام قريبًا.",
-      ready: "يرجى التوجه إلى نقطة الاستلام.",
+      accepted: "السائق يحضر سيارتك.",
+      retrieving: "ستصل إلى المدخل قريبًا.",
+      ready: "يرجى التوجه إلى المدخل.",
     },
-    steps: ["تم الطلب", "تم تعيين سائق", "في الطريق", "جاهزة"],
-    freeLeft: "متبقٍ من الانتظار المجاني",
-    lateNow: "انتهى وقت الانتظار المجاني. تُطبق رسوم التأخير.",
-    lateNote: (fee: string) => `بعد ذلك تُطبق رسوم تأخير قدرها ${fee}.`,
+    steps: ["تم الطلب", "تم القبول", "جاهزة عند المدخل"],
+    freeLeft: "متبقٍ قبل رسوم التأخير",
+    lateNow: "انتهت المدة المشمولة. رسوم التأخير مضافة إلى المبلغ المستحق.",
     due: "المبلغ المستحق",
-    missingTitle: "لا توجد سيارة على هذه البطاقة",
-    missingSub: "هذه البطاقة غير مرتبطة بسيارة مركونة حاليًا. إذا سلّمت مفاتيحك للتو، اطلب من الموظف مسح البطاقة.",
+    paid: "مدفوع",
+    complimentary: "مجانية",
+    missingTitle: "هذه البطاقة غير مستخدمة",
+    missingSub: "إذا سلّمت مفاتيحك للتو، اطلب من الموظف مسح البطاقة.",
     error: "تعذّر الاتصال بالخادم. تحقق من الاتصال.",
-    help: "تحتاج مساعدة؟",
     other: "English",
   },
 };
@@ -104,6 +114,19 @@ const T = {
 function qar(n: number, lang: Lang) {
   const v = n.toFixed(2);
   return lang === "ar" ? `${v} ر.ق` : `QAR ${v}`;
+}
+
+const STEP_OF: Record<Status, number> = { checked_in: -1, parked: -1, requested: 0, accepted: 1, retrieving: 1, ready: 2 };
+
+const STORES = [
+  { name: "App Store", url: process.env.NEXT_PUBLIC_APP_STORE_URL },
+  { name: "Google Play", url: process.env.NEXT_PUBLIC_GOOGLE_PLAY_URL },
+];
+
+function clock(seconds: number) {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(seconds / 3600);
+  return `${h > 0 ? `${h}:` : ""}${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
 }
 
 export function TicketView({ code }: { code: string }) {
@@ -150,16 +173,13 @@ export function TicketView({ code }: { code: string }) {
   const location = ticket ? (lang === "ar" && ticket.location_name_ar) || ticket.location_name : "";
   const car = ticket ? [ticket.car_color, ticket.car_make, ticket.car_model].filter(Boolean).join(" ") : "";
 
-  // Free-waiting countdown once the car is ready
-  let secondsLeft: number | null = null;
-  if (ticket?.status === "ready" && ticket.ready_at && now > 0) {
-    secondsLeft = Math.round((Date.parse(ticket.ready_at) + ticket.grace_minutes * 60000 - now) / 1000);
-  }
-  const late = secondsLeft !== null && secondsLeft < 0;
-  const amountDue = ticket ? Number(ticket.valet_fee_qar) + (late ? Number(ticket.late_fee_qar) : 0) : 0;
-  const stepIndex = ticket ? ["requested", "accepted", "retrieving", "ready"].indexOf(ticket.status) : -1;
-  const graceTotal = ticket ? ticket.grace_minutes * 60 : 1;
-  const ringPct = secondsLeft !== null && graceTotal > 0 ? Math.max(0, Math.min(100, (secondsLeft / graceTotal) * 100)) : 0;
+  // Time left until the late fee, once the car is requested. The amount
+  // itself always comes from the database.
+  const step = ticket ? STEP_OF[ticket.status] : -1;
+  const secondsLeft =
+    ticket?.late_fee_at && step >= 0 && !ticket.paid && !ticket.complimentary && now > 0
+      ? Math.ceil((Date.parse(ticket.late_fee_at) - now) / 1000)
+      : null;
 
   return (
     <main dir={lang === "ar" ? "rtl" : "ltr"} lang={lang} className="mx-auto flex min-h-screen max-w-md flex-col bg-ground">
@@ -175,8 +195,17 @@ export function TicketView({ code }: { code: string }) {
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <a href="#" className="flex h-11 items-center justify-center rounded-xl bg-white text-[13px] font-extrabold text-navy">App Store</a>
-          <a href="#" className="flex h-11 items-center justify-center rounded-xl bg-white text-[13px] font-extrabold text-navy">Google Play</a>
+          {STORES.map((store) =>
+            store.url ? (
+              <a key={store.name} href={store.url} className="flex h-11 items-center justify-center rounded-xl bg-white text-[13px] font-extrabold text-navy">
+                {store.name}
+              </a>
+            ) : (
+              <span key={store.name} className="flex h-11 items-center justify-center rounded-xl border border-white/30 text-[13px] font-bold text-[#DCE3F1]">
+                {store.name} · {t.soon}
+              </span>
+            ),
+          )}
         </div>
       </div>
 
@@ -204,9 +233,7 @@ export function TicketView({ code }: { code: string }) {
             <p className="mt-1 text-[15px] text-muted">
               {venue} · {location}
             </p>
-            {ticket.status !== "parked" && (
-              <p className="mt-1 text-[15px] font-semibold text-[#33405E]">{t.subs[ticket.status]}</p>
-            )}
+            <p className="mt-1 text-[15px] font-semibold text-[#33405E]">{t.subs[ticket.status]}</p>
 
             {/* Car card */}
             <div className="mt-4 rounded-[20px] bg-white px-5 py-[18px] shadow-[0_4px_16px_rgba(11,30,74,0.06)]">
@@ -218,27 +245,29 @@ export function TicketView({ code }: { code: string }) {
                 </div>
                 <span className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-blue-soft px-3 text-[13px] font-bold text-blue-ink">
                   <span className="h-2 w-2 rounded-full bg-blue" />
-                  {ticket.status === "parked" ? t.parkedBadge : t.steps[Math.max(stepIndex, 0)]}
+                  {t.badges[ticket.status]}
                 </span>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-4">
                 <div><div className="text-xs text-muted">{t.ticket}</div><div className="mt-0.5 text-[15px] font-bold" dir="ltr">{ticket.ticket_code}</div></div>
                 <div><div className="text-xs text-muted">{t.fee}</div><div className="mt-0.5 text-[15px] font-bold">{qar(Number(ticket.valet_fee_qar), lang)}</div></div>
-                <div><div className="text-xs text-muted">{t.freeWait}</div><div className="mt-0.5 text-[15px] font-bold">{ticket.grace_minutes} {t.min}</div></div>
+                {ticket.included_hours !== null && (
+                  <div><div className="text-xs text-muted">{t.included}</div><div className="mt-0.5 text-[15px] font-bold">{t.hours(ticket.included_hours)}</div></div>
+                )}
               </div>
             </div>
 
             {/* Progress once requested */}
-            {stepIndex >= 0 && (
+            {step >= 0 && (
               <ol className="mt-4 flex flex-col gap-2.5 rounded-[20px] bg-white px-5 py-4">
                 {t.steps.map((label, i) => (
                   <li key={label} className="flex items-center gap-3">
                     <span
                       className={`h-5 w-5 flex-none rounded-full ${
-                        i < stepIndex ? "bg-navy" : i === stepIndex ? "bg-blue shadow-[0_0_0_5px_#E6F0FF]" : "border-2 border-[#C9D0DE]"
+                        i < step ? "bg-navy" : i === step ? "bg-blue shadow-[0_0_0_5px_#E6F0FF]" : "border-2 border-[#C9D0DE]"
                       }`}
                     />
-                    <span className={`text-[15px] ${i === stepIndex ? "font-extrabold text-blue-ink" : i < stepIndex ? "font-bold" : "font-semibold text-muted"}`}>
+                    <span className={`text-[15px] ${i === step ? "font-extrabold text-blue-ink" : i < step ? "font-bold" : "font-semibold text-muted"}`}>
                       {label}
                     </span>
                   </li>
@@ -246,56 +275,41 @@ export function TicketView({ code }: { code: string }) {
               </ol>
             )}
 
-            {/* Countdown when ready */}
-            {secondsLeft !== null && (
-              <div className="mt-4 flex flex-col items-center rounded-[20px] bg-white px-5 py-5">
-                {!late ? (
-                  <>
-                    <div
-                      className="flex h-40 w-40 items-center justify-center rounded-full"
-                      style={{ background: `conic-gradient(#0066FF 0 ${ringPct}%, #E6F0FF ${ringPct}% 100%)` }}
-                    >
-                      <div className="flex h-[132px] w-[132px] flex-col items-center justify-center rounded-full bg-white">
-                        <span className="text-[34px] font-extrabold tabular-nums" dir="ltr">
-                          {String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:{String(secondsLeft % 60).padStart(2, "0")}
-                        </span>
-                        <span className="text-xs font-semibold text-muted">{t.freeLeft}</span>
-                      </div>
-                    </div>
-                    {Number(ticket.late_fee_qar) > 0 && (
-                      <p className="mt-3 text-center text-[13px] text-muted">{t.lateNote(qar(Number(ticket.late_fee_qar), lang))}</p>
-                    )}
-                  </>
+            <div className="mt-4 rounded-[20px] bg-white px-5 py-5 text-center">
+              {secondsLeft !== null &&
+                (secondsLeft > 0 ? (
+                  <div className="mb-3 border-b border-line pb-3">
+                    <div className="text-[34px] font-extrabold tabular-nums" dir="ltr">{clock(secondsLeft)}</div>
+                    <div className="text-xs font-semibold text-muted">{t.freeLeft}</div>
+                  </div>
                 ) : (
-                  <p className="text-center text-sm font-bold text-warn">{t.lateNow}</p>
-                )}
-                <div className="mt-4 w-full border-t border-line pt-3 text-center">
-                  <div className="text-xs text-muted">{t.due}</div>
-                  <div className="text-2xl font-extrabold">{qar(amountDue, lang)}</div>
-                </div>
+                  <p className="mb-3 text-sm font-bold text-warn">{t.lateNow}</p>
+                ))}
+              <div className="text-xs text-muted">{t.due}</div>
+              <div className="text-2xl font-extrabold">
+                {ticket.complimentary ? t.complimentary : ticket.paid ? t.paid : qar(Number(ticket.amount_due), lang)}
               </div>
-            )}
+            </div>
 
             <div className="flex-1" />
 
-            {ticket.status === "parked" && (
+            {step < 0 && (
               <button
                 type="button"
                 onClick={bringMyCar}
-                disabled={busy}
+                disabled={busy || ticket.status !== "parked"}
                 className="mt-6 h-[60px] w-full rounded-2xl bg-blue text-[17px] font-extrabold text-white disabled:opacity-60"
               >
                 {busy ? t.requesting : t.bring}
               </button>
             )}
-            <p className="mt-2.5 text-center text-[13px] text-muted">{t.payNote}</p>
+            {!ticket.paid && !ticket.complimentary && <p className="mt-2.5 text-center text-[13px] text-muted">{t.payNote}</p>}
             {error && <p role="alert" className="mt-3 rounded-xl bg-warn-bg p-3 text-center text-sm font-semibold text-warn">{t.error}</p>}
           </>
         )}
 
         <div className="mt-4 flex justify-center gap-5 text-[13px]">
-          <a href="#" className="font-bold text-blue">{t.help}</a>
-          <button type="button" onClick={() => setLang(lang === "en" ? "ar" : "en")} className="font-bold text-blue">
+          <button type="button" onClick={() => setLang(lang === "en" ? "ar" : "en")} className="min-h-11 px-4 font-bold text-blue">
             {t.other}
           </button>
         </div>

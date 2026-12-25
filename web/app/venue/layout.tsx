@@ -10,6 +10,7 @@ const menu = [
   { label: "Venues", href: "/venue/venues", companyAdminOnly: true },
   { label: "Prices", href: "/venue/prices" },
   { label: "Staff", href: "/venue/staff" },
+  { label: "Ticket cards", href: "/venue/cards" },
   { label: "Revenue", href: "/venue/earnings", companyAdminOnly: true },
   { label: "Billing", href: "/venue/billing", companyAdminOnly: true },
 ];

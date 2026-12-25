@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { requireSuperAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ui } from "@/components/ui";
-import { AddCareUserForm } from "./forms";
+import { AddCareUserForm, ResetCarePasswordButton } from "./forms";
 import { setCareUserActive } from "./actions";
 
 export const metadata = { title: "Customer care users · ValetFlow admin" };
@@ -63,7 +63,7 @@ async function Agents() {
                 {a.is_active ? "Active" : "Deactivated"}
               </span>
             </td>
-            <td className="px-[22px] py-3.5 text-right">
+            <td className="flex flex-col items-end gap-2 px-[22px] py-3.5">
               <form action={setCareUserActive}>
                 <input type="hidden" name="user_id" value={a.id} />
                 <input type="hidden" name="active" value={a.is_active ? "false" : "true"} />
@@ -71,6 +71,7 @@ async function Agents() {
                   {a.is_active ? "Deactivate" : "Reactivate"}
                 </button>
               </form>
+              {a.is_active && <ResetCarePasswordButton userId={a.id} />}
             </td>
           </tr>
         ))}

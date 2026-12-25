@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { ui } from "@/components/ui";
+import { LoginDetailsBox } from "@/components/login-details";
 import {
   saveTerms,
   addVenue,
@@ -120,21 +121,7 @@ export function AddAdminForm({ companyId }: { companyId: string }) {
         </button>
       </form>
 
-      {state.tempPassword && (
-        <div role="status" className="rounded-xl border-2 border-blue bg-blue-soft p-4">
-          <p className="text-sm font-extrabold">Login created. Share these details privately:</p>
-          <p className="mt-2 text-sm">Email: <span className="font-bold">{state.email}</span></p>
-          <p className="text-sm">
-            Temporary password:{" "}
-            <span className="select-all rounded bg-white px-2 py-0.5 font-mono text-base font-bold">
-              {state.tempPassword}
-            </span>
-          </p>
-          <p className="mt-2 text-xs text-muted">
-            This password is shown only once. They&apos;ll be able to change it after signing in.
-          </p>
-        </div>
-      )}
+      {state.login && <LoginDetailsBox login={state.login} />}
     </div>
   );
 }
@@ -152,12 +139,7 @@ export function ResetPasswordButton({ userId }: { userId: string }) {
         </button>
       </form>
       {state.error && <p role="alert" className={ui.error}>{state.error}</p>}
-      {state.tempPassword && (
-        <p role="status" className="rounded-lg bg-white px-3 py-2 text-sm">
-          New temporary password:{" "}
-          <span className="select-all font-mono font-bold">{state.tempPassword}</span>
-        </p>
-      )}
+      {state.login && <LoginDetailsBox login={state.login} />}
     </div>
   );
 }
