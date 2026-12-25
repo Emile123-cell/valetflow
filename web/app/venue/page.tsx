@@ -1,25 +1,25 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { requireVenueStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { openCars, since, sum, venueOverview } from "@/lib/venue-overview";
+import { LiveUpdates } from "@/components/live-updates";
+import { Stat } from "@/components/stat";
 import { ui, qar } from "@/components/ui";
+import { CancelTicket } from "./cancel-ticket";
 
 export const metadata = { title: "Live board · ValetFlow" };
 
-const STATUS_LABEL: Record<string, string> = {
-  parked: "Parked",
-  requested: "In queue",
-  accepted: "Accepted",
-  retrieving: "Retrieving",
-  ready: "Ready",
-};
+// The board's sections, most urgent first
+const SECTIONS = [
+  { title: "Waiting for a driver", statuses: ["requested"] },
+  { title: "On the way", statuses: ["accepted", "retrieving"] },
+  { title: "Ready at the entrance", statuses: ["ready"] },
+  { title: "Checked in, not parked yet", statuses: ["checked_in"] },
+  { title: "Parked", statuses: ["parked"] },
+];
 
-const STATUS_STYLE: Record<string, string> = {
-  parked: ui.badgeMuted,
-  requested: "rounded-xl bg-warn-bg px-2.5 py-1 text-xs font-extrabold text-warn",
-  accepted: "rounded-xl bg-blue px-2.5 py-1 text-xs font-extrabold text-white",
-  retrieving: "rounded-xl bg-blue px-2.5 py-1 text-xs font-extrabold text-white",
-  ready: "rounded-xl bg-navy px-2.5 py-1 text-xs font-extrabold text-white",
-};
+const MAX_ROWS = 500;
 
 type TicketRow = {
   id: string;
@@ -32,156 +32,179 @@ type TicketRow = {
   status: string;
   created_at: string;
   requested_at: string | null;
+  accepted_at: string | null;
+  ready_at: string | null;
   venues: { name: string } | null;
   locations: { name: string } | null;
   driver: { full_name: string | null } | null;
 };
 
-export default function LiveBoardPage() {
-  return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading live board…</p>}>
-      <LiveBoard />
-    </Suspense>
-  );
+// When the car reached its current step
+function stepStart(t: TicketRow): string {
+  if (t.status === "ready") return t.ready_at ?? t.created_at;
+  if (t.status === "accepted" || t.status === "retrieving") return t.accepted_at ?? t.created_at;
+  if (t.status === "requested") return t.requested_at ?? t.created_at;
+  return t.created_at;
 }
 
-function startOfTodayInQatar(): string {
-  const qatar = new Date(Date.now() + 3 * 60 * 60 * 1000);
-  qatar.setUTCHours(0, 0, 0, 0);
-  return new Date(qatar.getTime() - 3 * 60 * 60 * 1000).toISOString();
-}
-
-function since(iso: string, now: number): string {
-  const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  return `${h} h ${String(minutes % 60).padStart(2, "0")} min`;
-}
-
-async function LiveBoard() {
-  const profile = await requireVenueStaff();
-  const supabase = await createClient();
-  const now = Date.now();
-
-  const [{ data: tickets }, { data: drivers }, { data: payments }, { data: company }] =
-    await Promise.all([
-      supabase
-        .from("tickets")
-        .select(
-          "id, plate_number, car_make, car_model, car_color, parking_spot, key_number, status, created_at, requested_at, venues(name), locations(name), driver:profiles!tickets_assigned_driver_id_fkey(full_name)",
-        )
-        .not("status", "in", "(completed,cancelled)")
-        .order("created_at", { ascending: false }),
-      supabase.from("driver_status").select("driver_id, state"),
-      supabase
-        .from("payments")
-        .select("company_share_qar")
-        .eq("status", "paid")
-        .gte("paid_at", startOfTodayInQatar()),
-      profile.companyId
-        ? supabase.from("companies").select("name").eq("id", profile.companyId).single()
-        : Promise.resolve({ data: null }),
-    ]);
-
-  const rows = (tickets ?? []) as unknown as TicketRow[];
-  const count = (s: string[]) => rows.filter((t) => s.includes(t.status)).length;
-  const queue = rows
-    .filter((t) => t.status === "requested")
-    .sort((a, b) => (a.requested_at ?? "").localeCompare(b.requested_at ?? ""));
-  const queuePos = new Map(queue.map((t, i) => [t.id, i + 1]));
-  const onShift = (drivers ?? []).filter((d) => d.state !== "off_shift").length;
-  const earnings = (payments ?? []).reduce((s, p) => s + Number(p.company_share_qar ?? 0), 0);
-
+export default function LiveBoardPage({ searchParams }: PageProps<"/venue">) {
   return (
     <>
-      <h1 className="text-[26px] font-extrabold">Live board</h1>
-      <p className="mt-1 text-sm text-muted">
-        {(company as { name: string } | null)?.name ?? ""}
-        {profile.role === "company_admin" ? " · all venues" : ""} · refresh the page to update
-      </p>
-
-      <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
-        <Stat label="Parked" value={String(count(["parked"]))} />
-        <Stat label="Waiting in queue" value={String(queue.length)} highlight={queue.length > 0} />
-        <Stat label="Being retrieved" value={String(count(["accepted", "retrieving"]))} />
-        <Stat label="Drivers on shift" value={`${onShift} of ${(drivers ?? []).length}`} />
-        <Stat label="Today's earnings" value={qar(earnings)} small />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[26px] font-extrabold">Live board</h1>
+        <LiveUpdates />
       </div>
-
-      <div className={`${ui.card} mt-5 overflow-x-auto`}>
-        {rows.length === 0 ? (
-          <p className="p-6 text-sm text-muted">
-            No cars right now. Cars appear here as soon as a driver checks one in.
-          </p>
-        ) : (
-          <table className="w-full min-w-[760px] border-collapse text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wider text-muted">
-                <th className="px-[18px] py-3.5 font-bold">Plate</th>
-                <th className="px-[18px] py-3.5 font-bold">Car</th>
-                <th className="px-[18px] py-3.5 font-bold">Venue · Entrance</th>
-                <th className="px-[18px] py-3.5 font-bold">Spot · Key</th>
-                <th className="px-[18px] py-3.5 font-bold">Driver</th>
-                <th className="px-[18px] py-3.5 font-bold">Status</th>
-                <th className="px-[18px] py-3.5 font-bold">Time</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((t) => (
-                <tr key={t.id} className="border-t border-line">
-                  <td className="px-[18px] py-3.5 font-extrabold">{t.plate_number}</td>
-                  <td className="px-[18px] py-3.5">
-                    {[t.car_color, t.car_make, t.car_model].filter(Boolean).join(" ") || "—"}
-                  </td>
-                  <td className="px-[18px] py-3.5">
-                    {t.venues?.name} · {t.locations?.name}
-                  </td>
-                  <td className="px-[18px] py-3.5">
-                    {t.parking_spot ?? "—"} · {t.key_number ? `#${t.key_number}` : "—"}
-                  </td>
-                  <td className="px-[18px] py-3.5 text-muted">{t.driver?.full_name ?? "—"}</td>
-                  <td className="px-[18px] py-3.5">
-                    <span className={STATUS_STYLE[t.status] ?? ui.badgeMuted}>
-                      {STATUS_LABEL[t.status] ?? t.status}
-                      {t.status === "requested" ? ` · ${queuePos.get(t.id)}` : ""}
-                    </span>
-                  </td>
-                  <td className="px-[18px] py-3.5 text-muted">
-                    {since(t.requested_at ?? t.created_at, now)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-      <p className="mt-3 text-xs text-muted">
-        Customer names and phone numbers are not shown to venue staff.
-      </p>
+      <Suspense fallback={<p className="mt-5 text-sm text-muted">Loading live board…</p>}>
+        <LiveBoard searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }
 
-function Stat({
-  label,
-  value,
-  highlight = false,
-  small = false,
-}: {
-  label: string;
-  value: string;
-  highlight?: boolean;
-  small?: boolean;
-}) {
+async function LiveBoard({ searchParams }: Pick<PageProps<"/venue">, "searchParams">) {
+  const profile = await requireVenueStaff();
+  const params = await searchParams;
+  const supabase = await createClient();
+
+  const venues = await venueOverview();
+  const venueId = venues.find((v) => v.venue_id === params.venue)?.venue_id ?? "";
+  const plate = typeof params.plate === "string" ? params.plate.trim() : "";
+  const shown = venueId ? venues.filter((v) => v.venue_id === venueId) : venues;
+
+  let query = supabase
+    .from("tickets")
+    .select(
+      "id, plate_number, car_make, car_model, car_color, parking_spot, key_number, status, created_at, requested_at, accepted_at, ready_at, venues(name), locations(name), driver:profiles!tickets_assigned_driver_id_fkey(full_name)",
+    )
+    .not("status", "in", "(completed,cancelled)");
+  if (venueId) query = query.eq("venue_id", venueId);
+  if (plate) query = query.ilike("plate_number", `%${plate.replace(/[%_\\]/g, "")}%`);
+  // Requested cars first, so the limit can only ever hide parked ones
+  const { data: tickets, error } = await query
+    .order("requested_at", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .limit(MAX_ROWS);
+
+  const rows = (tickets ?? []) as unknown as TicketRow[];
+  const waiting = sum(shown, (v) => v.waiting);
+  const total = sum(shown, openCars);
+  const canAct = profile.role === "venue_manager";
+  const sections = SECTIONS.map((s) => ({
+    ...s,
+    rows: rows
+      .filter((t) => s.statuses.includes(t.status))
+      .sort((a, b) => stepStart(a).localeCompare(stepStart(b))),
+  })).filter((s) => s.rows.length > 0);
+
   return (
-    <div
-      className={`rounded-[14px] bg-white px-[18px] py-4 ${
-        highlight ? "shadow-[inset_0_0_0_2px_#0066FF]" : ""
-      }`}
-    >
-      <div className="text-[13px] font-semibold text-muted">{label}</div>
-      <div className={`mt-1 font-extrabold ${small ? "text-[22px]" : "text-[30px]"}`}>{value}</div>
-    </div>
+    <>
+      <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+        <Stat label="Waiting for a driver" value={String(waiting)} highlight={waiting > 0} />
+        <Stat label="On the way" value={String(sum(shown, (v) => v.on_the_way))} />
+        <Stat label="Ready" value={String(sum(shown, (v) => v.ready))} />
+        <Stat label="Parked" value={String(sum(shown, (v) => v.parked + v.checked_in))} />
+        <Stat
+          label="Drivers on shift"
+          value={`${sum(shown, (v) => v.drivers_on_shift)} of ${sum(shown, (v) => v.drivers_total)}`}
+        />
+        <Stat label="Today's revenue" value={qar(sum(shown, (v) => v.revenue_today_qar))} small />
+      </div>
+
+      <form method="get" className={`${ui.card} mt-4 flex flex-wrap items-end gap-3 p-4`}>
+        {venues.length > 1 && (
+          <div className="flex-[1_1_200px]">
+            <label htmlFor="venue" className={ui.label}>Venue</label>
+            <select id="venue" name="venue" key={venueId} defaultValue={venueId} className={ui.input}>
+              <option value="">All venues</option>
+              {venues.map((v) => (
+                <option key={v.venue_id} value={v.venue_id}>{v.venue_name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="flex-[1_1_200px]">
+          <label htmlFor="plate" className={ui.label}>Plate</label>
+          <input id="plate" name="plate" key={plate} defaultValue={plate} placeholder="Any part of the plate" className={ui.input} />
+        </div>
+        <button type="submit" className={ui.secondary}>Show</button>
+      </form>
+
+      <div className={`${ui.card} relative mt-4 overflow-x-auto`}>
+        {error ? (
+          <p role="alert" className="p-6 text-sm font-semibold text-warn">
+            Could not load the cars. The board tries again by itself in a few seconds.
+          </p>
+        ) : sections.length === 0 ? (
+          <p className="p-6 text-sm text-muted">
+            {plate
+              ? `No open ticket with a plate like "${plate}".`
+              : "No cars right now. Cars appear here as soon as a driver checks one in."}
+          </p>
+        ) : (
+          <table className="w-full min-w-[520px] border-collapse text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase tracking-wider text-muted">
+                <th className="px-3 py-3.5 font-bold">Car</th>
+                <th className="px-3 py-3.5 font-bold">{shown.length > 1 ? "Venue · Entrance" : "Entrance"}</th>
+                <th className="px-3 py-3.5 font-bold">Spot · Key</th>
+                <th className="px-3 py-3.5 font-bold">Driver</th>
+                <th className="px-3 py-3.5 font-bold">Time</th>
+                {canAct && (
+                  <th className="px-3 py-3.5 font-bold"><span className="sr-only">Actions</span></th>
+                )}
+              </tr>
+            </thead>
+            {sections.map((s) => (
+              <tbody key={s.title}>
+                <tr className="border-t border-line bg-ground">
+                  <th scope="rowgroup" colSpan={canAct ? 6 : 5} className="px-3 py-2.5 text-left text-[13px] font-extrabold">
+                    {s.title} · {s.rows.length}
+                  </th>
+                </tr>
+                {s.rows.map((t) => (
+                  <tr key={t.id} className="border-t border-line">
+                    <td className="px-3 py-2.5">
+                      <div className="whitespace-nowrap font-extrabold">{t.plate_number}</div>
+                      <div className="text-[13px] text-muted">
+                        {[t.car_color, t.car_make, t.car_model].filter(Boolean).join(" ")}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3.5">
+                      {shown.length > 1 ? `${t.venues?.name} · ` : ""}
+                      {t.locations?.name}
+                    </td>
+                    <td className="px-3 py-3.5">
+                      {t.parking_spot ?? "—"} · {t.key_number ? `#${t.key_number}` : "—"}
+                    </td>
+                    <td className="px-3 py-3.5 text-muted">{t.driver?.full_name ?? "—"}</td>
+                    <td className="px-3 py-3.5 text-muted">{since(stepStart(t))}</td>
+                    {canAct && (
+                      <td className="px-3 py-1 text-right">
+                        {(t.status === "parked" || t.status === "checked_in") && (
+                          <CancelTicket ticketId={t.id} plate={t.plate_number} />
+                        )}
+                        {t.status === "ready" && (
+                          <Link href="/venue/payments" className="inline-flex h-11 items-center px-2 text-[13px] font-bold text-blue">
+                            Payment<span className="sr-only"> for {t.plate_number}</span>
+                          </Link>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        )}
+      </div>
+      {!plate && total > rows.length && !error && (
+        <p className="mt-3 text-sm font-semibold">
+          Showing {rows.length} of {total} cars. Search by plate to find a parked car that isn&apos;t listed.
+        </p>
+      )}
+      <p className="mt-3 text-xs text-muted">
+        Customer names and phone numbers are not shown to venue staff.
+      </p>
+    </>
   );
 }
