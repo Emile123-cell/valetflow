@@ -38,6 +38,8 @@ select tests.login('00000000-0000-0000-0000-0000000009a3');
 select ticket_id as done_id from public.check_in_car(p_plate => 'DASH 1') \gset
 select ticket_id as waiting_id from public.check_in_car(p_plate => 'DASH 2') \gset
 select ticket_id as parked_id from public.check_in_car(p_plate => 'DASH 3') \gset
+-- (check-in may stop at checked_in first, once that status exists)
+update public.tickets set status = 'parked' where status::text = 'checked_in';
 update public.tickets set status = 'requested' where id in (:'done_id', :'waiting_id');
 update public.tickets set status = 'accepted' where id = :'done_id';
 update public.tickets set status = 'retrieving' where id = :'done_id';
