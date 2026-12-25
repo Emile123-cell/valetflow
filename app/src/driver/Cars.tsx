@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, RefreshControl, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from "react-native";
 import { supabase } from "../supabase";
 import { Header } from "../components/Header";
 import { colors, s } from "../theme";
-import { TICKET_FIELDS, carLine, type DriverProfile, type Ticket } from "../types";
+import { dir } from "../i18n";
+import { driverStrings } from "./i18n";
+import { TICKET_FIELDS, carLine, type ScreenProps, type Ticket } from "./types";
 
-const LABEL: Record<string, string> = {
-  parked: "Parked",
-  requested: "Requested",
-  accepted: "Accepted",
-  retrieving: "Retrieving",
-  ready: "Ready",
-};
-
-export function Parked({ profile, onBack }: { profile: DriverProfile; onBack: () => void }) {
+// Every open car at this entrance. Tap a car waiting to be parked to park it.
+export function Cars({ profile, lang, go, home }: ScreenProps) {
+  const t = driverStrings[lang];
+  const { align, row } = dir(lang);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -30,37 +27,44 @@ export function Parked({ profile, onBack }: { profile: DriverProfile; onBack: ()
 
   useEffect(() => {
     load();
+    const timer = setInterval(load, 10000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const shown = useMemo(() => {
     const q = query.replace(/\s/g, "").toUpperCase();
-    return q ? tickets.filter((t) => t.plate_number.replace(/\s/g, "").includes(q)) : tickets;
+    return q ? tickets.filter((x) => x.plate_number.replace(/\s/g, "").includes(q)) : tickets;
   }, [tickets, query]);
 
   return (
     <View style={s.screen}>
-      <Header title="Parked cars" onBack={onBack} />
+      <Header title={t.cars} lang={lang} backLabel={t.back} onBack={home} />
       <View style={{ paddingHorizontal: 16 }}>
-        <TextInput style={s.input} value={query} onChangeText={setQuery} placeholder="Search by plate" autoCapitalize="characters" accessibilityLabel="Search by plate" />
+        <TextInput style={s.input} value={query} onChangeText={setQuery} placeholder={t.search} autoCapitalize="characters" accessibilityLabel={t.search} />
       </View>
       <FlatList
         data={shown}
-        keyExtractor={(t) => t.id}
+        keyExtractor={(x) => x.id}
         contentContainerStyle={{ padding: 16, gap: 8, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-        ListEmptyComponent={<Text style={[s.muted, { textAlign: "center", marginTop: 40 }]}>No cars at {profile.locationName}.</Text>}
+        ListEmptyComponent={<Text style={[s.muted, { textAlign: "center", marginTop: 40 }]}>{t.noCars}</Text>}
         renderItem={({ item }) => (
-          <View style={[s.card, { flexDirection: "row", alignItems: "center", padding: 14 }]}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={item.status !== "checked_in"}
+            onPress={() => go({ name: "park", ticketId: item.id })}
+            style={[s.card, row, { alignItems: "center", padding: 14 }]}
+          >
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 17, fontWeight: "800", color: colors.navy }}>{item.plate_number}</Text>
-              <Text style={{ fontSize: 13, color: colors.muted }}>
-                {carLine(item)} · {item.parking_spot ?? "—"} · Key {item.key_number ?? "—"}
+              <Text style={[{ fontSize: 17, fontWeight: "800", color: colors.navy }, align]}>{item.plate_number}</Text>
+              <Text style={[{ fontSize: 13, color: colors.muted }, align]}>
+                {carLine(item, t)} · {t.spot} {item.parking_spot ?? "—"} · {t.keyShort} {item.key_number ?? "—"}
               </Text>
             </View>
             <Text style={{ fontSize: 12, fontWeight: "800", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, overflow: "hidden", backgroundColor: item.status === "parked" ? "#F1F3F8" : colors.blueSoft, color: item.status === "parked" ? "#33405E" : colors.blueInk }}>
-              {LABEL[item.status] ?? item.status}
+              {t.status[item.status]}
             </Text>
-          </View>
+          </Pressable>
         )}
       />
     </View>

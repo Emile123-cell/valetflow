@@ -4,9 +4,13 @@ import { supabase } from "../supabase";
 import { Button } from "../components/Button";
 import { Header } from "../components/Header";
 import { colors, s } from "../theme";
-import { TICKET_FIELDS, carLine, minutesSince, type DriverProfile, type Screen, type Ticket } from "../types";
+import { dir } from "../i18n";
+import { driverStrings, friendlyError } from "./i18n";
+import { TICKET_FIELDS, carLine, since, type ScreenProps, type Ticket } from "./types";
 
-export function Queue({ profile, go, onBack }: { profile: DriverProfile; go: (screen: Screen) => void; onBack: () => void }) {
+export function Queue({ profile, lang, go, home }: ScreenProps) {
+  const t = driverStrings[lang];
+  const { align, row } = dir(lang);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [accepting, setAccepting] = useState<string | null>(null);
@@ -17,9 +21,11 @@ export function Queue({ profile, go, onBack }: { profile: DriverProfile; go: (sc
       .from("tickets")
       .select(TICKET_FIELDS)
       .eq("location_id", profile.locationId)
-      .eq("status", "requested")
+      // Requests, and cars at the entrance whose driver was removed
+      .or("status.eq.requested,and(status.eq.ready,assigned_driver_id.is.null)")
       .order("requested_at", { ascending: true });
-    setTickets((data ?? []) as Ticket[]);
+    const rows = (data ?? []) as Ticket[];
+    setTickets([...rows.filter((x) => x.status === "ready"), ...rows.filter((x) => x.status === "requested")]);
   }, [profile.locationId]);
 
   useEffect(() => {
@@ -35,62 +41,55 @@ export function Queue({ profile, go, onBack }: { profile: DriverProfile; go: (sc
     };
   }, [load, profile.locationId]);
 
-  async function accept(ticket: Ticket) {
+  // The database decides: on shift, free, and only the first to tap gets it
+  async function take(ticket: Ticket) {
     setMessage(null);
-    const { data: me } = await supabase.from("driver_status").select("state").eq("driver_id", profile.id).maybeSingle();
-    if (!me || me.state === "off_shift") {
-      setMessage("Turn on your shift on the home screen to accept requests.");
-      return;
-    }
-    if (me.state === "busy") {
-      setMessage("Finish your current job first.");
-      return;
-    }
     setAccepting(ticket.id);
-    // Only succeeds if nobody else accepted it first.
-    const { data, error } = await supabase
-      .from("tickets")
-      .update({ status: "accepted", assigned_driver_id: profile.id })
-      .eq("id", ticket.id)
-      .eq("status", "requested")
-      .select("id");
+    const claim = supabase.from("tickets").update({
+      assigned_driver_id: profile.id,
+      ...(ticket.status === "requested" && { status: "accepted" }),
+    });
+    const { data, error } = await claim.eq("id", ticket.id).eq("status", ticket.status).is("assigned_driver_id", null).select("id");
     setAccepting(null);
     if (error || !data?.length) {
-      setMessage("Another driver already took this car.");
+      setMessage(error ? friendlyError(error.message, lang) : t.taken);
       load();
       return;
     }
-    await supabase.from("driver_status").update({ state: "busy", updated_at: new Date().toISOString() }).eq("driver_id", profile.id);
     go({ name: "job", ticketId: ticket.id });
   }
 
+  const waitingCount = tickets.filter((x) => x.status === "ready").length;
+
   return (
     <View style={s.screen}>
-      <Header title="Request queue" onBack={onBack} />
-      {message && <Text style={[s.error, { marginHorizontal: 16, marginBottom: 8 }]} accessibilityRole="alert">{message}</Text>}
+      <Header title={t.queue} lang={lang} backLabel={t.back} onBack={home} />
+      {message && <Text style={[s.error, { marginHorizontal: 16, marginBottom: 8 }, align]} accessibilityRole="alert">{message}</Text>}
       <FlatList
         data={tickets}
-        keyExtractor={(t) => t.id}
+        keyExtractor={(x) => x.id}
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-        ListEmptyComponent={<Text style={[s.muted, { textAlign: "center", marginTop: 40 }]}>No cars requested right now.</Text>}
+        ListEmptyComponent={<Text style={[s.muted, { textAlign: "center", marginTop: 40 }]}>{t.emptyQueue}</Text>}
         renderItem={({ item, index }) => (
           <View style={[s.card, index === 0 && { borderWidth: 2, borderColor: colors.blue }]}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+            <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start" }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 12, fontWeight: "700", color: colors.muted }}>{index === 0 ? "NEXT" : `#${index + 1} IN QUEUE`}</Text>
-                <Text style={{ fontSize: 26, fontWeight: "800", color: colors.navy, letterSpacing: 1 }}>{item.plate_number}</Text>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: "#33405E" }}>{carLine(item)}</Text>
+                <Text style={[{ fontSize: 12, fontWeight: "700", color: colors.muted }, align]}>
+                  {item.status === "ready" ? t.waitingHandover : index === waitingCount ? t.next : t.inQueue(index - waitingCount + 1)}
+                </Text>
+                <Text style={[{ fontSize: 26, fontWeight: "800", color: colors.navy, letterSpacing: 1 }, align]}>{item.plate_number}</Text>
+                <Text style={[{ fontSize: 15, fontWeight: "600", color: "#33405E" }, align]}>{carLine(item, t)}</Text>
               </View>
               <Text style={{ backgroundColor: colors.warnBg, color: colors.warn, fontWeight: "800", fontSize: 12, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, overflow: "hidden" }}>
-                Waiting {minutesSince(item.requested_at)}
+                {t.waiting(since(item.status === "ready" ? item.ready_at : item.requested_at, t))}
               </Text>
             </View>
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <Info label="Spot" value={item.parking_spot ?? "—"} />
-              <Info label="Key" value={item.key_number ? `#${item.key_number}` : "—"} />
+            <View style={{ ...row, gap: 10, marginTop: 14 }}>
+              <Info label={t.spot} value={item.parking_spot ?? "—"} />
+              <Info label={t.keyShort} value={item.key_number ? `#${item.key_number}` : "—"} />
             </View>
-            <Button title="Accept" variant="blue" busy={accepting === item.id} onPress={() => accept(item)} style={{ marginTop: 14 }} />
+            <Button title={item.status === "ready" ? t.takeOver : t.accept} variant="blue" busy={accepting === item.id} onPress={() => take(item)} style={{ marginTop: 14 }} />
           </View>
         )}
       />

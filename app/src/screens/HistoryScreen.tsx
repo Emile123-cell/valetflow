@@ -36,7 +36,7 @@ export function HistoryScreen({
             month: "short",
             year: "numeric",
           });
-          const total = Number(item.valet_fee_qar) + Number(item.late_fee_applied_qar);
+          const method = item.complimentary ? t.complimentary : item.payment_method && t.methods[item.payment_method];
           return (
             <View style={[s.card, { padding: 16, flexDirection: rtl ? "row-reverse" : "row", alignItems: "center" }]}>
               <View style={{ flex: 1 }}>
@@ -49,8 +49,8 @@ export function HistoryScreen({
                 </Pressable>
               </View>
               <View style={{ alignItems: rtl ? "flex-start" : "flex-end" }}>
-                <Text style={{ fontSize: 15, fontWeight: "800", color: colors.navy }}>{qar(total, lang)}</Text>
-                <Text style={{ fontSize: 12, color: item.status === "cancelled" ? colors.warn : colors.muted }}>{t.titles[item.status]}</Text>
+                <Text style={{ fontSize: 15, fontWeight: "800", color: colors.navy }}>{item.status === "cancelled" ? "—" : qar(Number(item.amount_paid ?? 0), lang)}</Text>
+                <Text style={{ fontSize: 12, color: item.status === "cancelled" ? colors.warn : colors.muted }}>{item.status === "cancelled" ? t.titles.cancelled : method || t.titles.completed}</Text>
               </View>
             </View>
           );

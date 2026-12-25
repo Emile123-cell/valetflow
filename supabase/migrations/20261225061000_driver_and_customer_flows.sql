@@ -163,7 +163,7 @@ begin
   elsif old.status = 'ready' and old.assigned_driver_id is null and new.assigned_driver_id = v_me then
     null; -- taking over a hand-over left by a removed driver
   elsif old.status in ('accepted','retrieving','ready') then
-    if old.assigned_driver_id is distinct from v_me then
+    if new.status is distinct from old.status and old.assigned_driver_id is distinct from v_me then
       raise exception 'This job belongs to another driver';
     end if;
     if new.status is not distinct from old.status then

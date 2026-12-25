@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { supabase } from "../supabase";
 import { Button } from "../components/Button";
+import { CarPhotos } from "../components/CarPhotos";
+import { Countdown } from "../components/Countdown";
 import { colors, s } from "../theme";
 import { strings, qar, type Lang } from "../i18n";
 import type { MyTicket } from "../types";
 
-const STEP_OF: Record<string, number> = { requested: 0, accepted: 1, retrieving: 2, ready: 3 };
+const STEP_OF: Record<string, number> = { requested: 0, accepted: 1, retrieving: 1, ready: 2 };
 
 export function TicketScreen({
   lang,
@@ -25,12 +27,6 @@ export function TicketScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(Date.now());
-
-  useEffect(() => {
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(clock);
-  }, []);
 
   const ticket = active[0];
 
@@ -63,13 +59,6 @@ export function TicketScreen({
   const car = [ticket.car_color, ticket.car_make, ticket.car_model].filter(Boolean).join(" ");
   const step = STEP_OF[ticket.status] ?? -1;
 
-  let secondsLeft: number | null = null;
-  if (ticket.status === "ready" && ticket.ready_at) {
-    secondsLeft = Math.round((Date.parse(ticket.ready_at) + ticket.grace_minutes * 60000 - now) / 1000);
-  }
-  const late = secondsLeft !== null && secondsLeft < 0;
-  const due = Number(ticket.valet_fee_qar) + (late ? Number(ticket.late_fee_qar) : 0);
-
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 32 }} refreshControl={refreshControl}>
       <View style={{ backgroundColor: colors.navy, paddingTop: 64, paddingHorizontal: 22, paddingBottom: 70 }}>
@@ -90,14 +79,12 @@ export function TicketScreen({
         {!!car && <Text style={[{ fontSize: 14, color: colors.muted }, align]}>{car}</Text>}
         <View style={{ flexDirection: rtl ? "row-reverse" : "row", marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: colors.line }}>
           <Info label={t.fee} value={qar(Number(ticket.valet_fee_qar), lang)} align={align} />
-          <Info label={t.freeWait} value={`${ticket.grace_minutes} ${t.min}`} align={align} />
+          {ticket.included_hours !== null && <Info label={t.included} value={t.hours(ticket.included_hours)} align={align} />}
         </View>
       </View>
 
       <View style={{ padding: 16, gap: 14 }}>
-        {ticket.status !== "parked" && (
-          <Text style={[{ fontSize: 15, fontWeight: "600", color: "#33405E" }, align]}>{t.subs[ticket.status]}</Text>
-        )}
+        <Text style={[{ fontSize: 15, fontWeight: "600", color: "#33405E" }, align]}>{t.subs[ticket.status]}</Text>
 
         {step >= 0 && (
           <View style={[s.card, { gap: 10 }]}>
@@ -110,39 +97,25 @@ export function TicketScreen({
           </View>
         )}
 
-        {secondsLeft !== null && (
-          <View style={[s.card, { alignItems: "center", gap: 6 }]}>
-            {!late ? (
-              <>
-                <Text style={{ fontSize: 44, fontWeight: "800", color: colors.navy, fontVariant: ["tabular-nums"] }}>
-                  {String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:{String(secondsLeft % 60).padStart(2, "0")}
-                </Text>
-                <Text style={s.muted}>{t.freeLeft}</Text>
-                {Number(ticket.late_fee_qar) > 0 && (
-                  <Text style={[s.muted, { fontSize: 13, textAlign: "center" }]}>{t.lateNote(qar(Number(ticket.late_fee_qar), lang))}</Text>
-                )}
-              </>
-            ) : (
-              <Text style={{ color: colors.warn, fontWeight: "700", textAlign: "center" }}>{t.lateNow}</Text>
-            )}
-            <View style={{ alignSelf: "stretch", borderTopWidth: 1, borderTopColor: colors.line, marginTop: 10, paddingTop: 10, alignItems: "center" }}>
-              <Text style={s.muted}>{t.due}</Text>
-              <Text style={{ fontSize: 24, fontWeight: "800", color: colors.navy }}>
-                {ticket.paid ? t.paid : qar(due, lang)}
-              </Text>
-            </View>
-          </View>
-        )}
+        {/* The amount always comes from the database */}
+        <View style={[s.card, { alignItems: "center", gap: 6 }]}>
+          {step >= 0 && ticket.late_fee_at && !ticket.paid && !ticket.complimentary && (
+            <Countdown until={ticket.late_fee_at} leftLabel={t.freeLeft} overLabel={t.lateNow} onEnd={refresh} />
+          )}
+          <Text style={s.muted}>{t.due}</Text>
+          <Text style={{ fontSize: 24, fontWeight: "800", color: colors.navy }}>
+            {ticket.complimentary ? t.complimentary : ticket.paid ? t.paid : qar(Number(ticket.amount_due), lang)}
+          </Text>
+        </View>
+
+        <CarPhotos ticketId={ticket.id} label={t.photo} />
 
         {error && <Text style={[s.error, align]} accessibilityRole="alert">{error}</Text>}
 
-        {ticket.status === "parked" && (
-          <>
-            <Text style={[s.muted, align]}>{t.subs.parked}</Text>
-            <Button title={busy ? t.requesting : t.bring} variant="blue" busy={busy} onPress={bring} />
-          </>
+        {(ticket.status === "parked" || ticket.status === "checked_in") && (
+          <Button title={busy ? t.requesting : t.bring} variant="blue" busy={busy} disabled={ticket.status !== "parked"} onPress={bring} />
         )}
-        <Text style={[s.muted, { fontSize: 13, textAlign: "center" }]}>{t.payCash}</Text>
+        {!ticket.paid && !ticket.complimentary && <Text style={[s.muted, { fontSize: 13, textAlign: "center" }]}>{t.payCash}</Text>}
       </View>
     </ScrollView>
   );

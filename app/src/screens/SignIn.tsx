@@ -13,7 +13,7 @@ type Mode = "signin" | "signup" | "forgot";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-export function SignIn({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
+export function SignIn({ lang, setLang, notice: initialNotice }: { lang: Lang; setLang: (l: Lang) => void; notice?: string | null }) {
   const t = strings[lang];
   const rtl = lang === "ar";
   const align = { textAlign: rtl ? ("right" as const) : ("left" as const), writingDirection: rtl ? ("rtl" as const) : ("ltr" as const) };
@@ -25,7 +25,7 @@ export function SignIn({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => vo
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(initialNotice ?? null);
 
   function switchMode(next: Mode) {
     setNotice(null);

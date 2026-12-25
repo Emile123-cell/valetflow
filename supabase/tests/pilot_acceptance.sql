@@ -84,6 +84,10 @@ update public.profiles set role = 'driver', company_id = '10000000-0000-0000-000
   where id = '00000000-0000-0000-0000-0000000000b2';
 update public.profiles set role = 'customer_care' where id = '00000000-0000-0000-0000-0000000000c1';
 
+insert into public.driver_status (driver_id, state) values
+  ('00000000-0000-0000-0000-0000000000a2', 'available'),
+  ('00000000-0000-0000-0000-0000000000b2', 'available');
+
 -- Handy shortcuts for the tests below
 create or replace function tests.as_driver_a() returns void language sql as
   $$ select tests.login('00000000-0000-0000-0000-0000000000a2') $$;
@@ -103,6 +107,7 @@ select tests.as_driver_a();
 select ticket_code from public.check_in_car(
   p_plate => 'QA 111',
   p_customer_qr => :'guest_qr');
+update public.tickets set status = 'parked' where id = tests.last_ticket('QA 111');
 select tests.logout();
 
 select tests.eq((select commission_pct from public.ticket_terms where ticket_id = tests.last_ticket('QA 111')),
@@ -151,6 +156,7 @@ select tests.eq((select bool_and(gross_qar = commission_qar + company_share_qar)
 -- ---------------------------------------------------------------------
 select tests.as_driver_a();
 select ticket_code from public.check_in_car(p_plate => 'QA 222');
+update public.tickets set status = 'parked' where id = tests.last_ticket('QA 222');
 select tests.logout();
 update public.tickets set status = 'requested' where id = tests.last_ticket('QA 222');
 update public.tickets set status = 'accepted' where id = tests.last_ticket('QA 222');
@@ -165,6 +171,7 @@ update public.tickets set late_fee_qar = 0 where id = tests.last_ticket('QA 222'
 select tests.eq((select late_fee_qar from public.tickets where id = tests.last_ticket('QA 222')), 10.00::numeric,
                 'Drivers can''t change the late fee (the change is ignored)');
 select tests.eq(public.record_cash_payment(tests.last_ticket('QA 222')), 30.00::numeric, 'Cash QAR 30 recorded');
+update public.tickets set assigned_driver_id = auth.uid() where id = tests.last_ticket('QA 222');
 update public.tickets set status = 'completed' where id = tests.last_ticket('QA 222');
 select tests.logout();
 
@@ -200,6 +207,7 @@ select tests.eq((select count(*)::int from public.audit_log where action = 'waiv
 -- ---------------------------------------------------------------------
 select tests.as_driver_a();
 select ticket_code from public.check_in_car(p_plate => 'QA 333');
+update public.tickets set status = 'parked' where id = tests.last_ticket('QA 333');
 select tests.logout();
 update public.tickets set status = 'requested' where id = tests.last_ticket('QA 333');
 update public.tickets set status = 'accepted' where id = tests.last_ticket('QA 333');
@@ -242,6 +250,7 @@ select tests.eq((select sum(gross_qar) from public.ledger_entries where ticket_i
 -- ---------------------------------------------------------------------
 select tests.as_driver_a();
 select ticket_code from public.check_in_car(p_plate => 'QA 444');
+update public.tickets set status = 'parked' where id = tests.last_ticket('QA 444');
 select tests.logout();
 update public.tickets set status = 'requested' where id = tests.last_ticket('QA 444');
 update public.tickets set status = 'accepted' where id = tests.last_ticket('QA 444');
@@ -264,12 +273,14 @@ select tests.eq((select count(*)::int from public.payments where ticket_id = tes
                 'Only one payment exists for the ticket');
 
 select tests.as_driver_a();
+update public.tickets set assigned_driver_id = auth.uid() where id = tests.last_ticket('QA 444');
 update public.tickets set status = 'completed' where id = tests.last_ticket('QA 444');
 select tests.logout();
 
 -- Alpha: card share 17.00, cash commissions netted out (QA 333 cash 20 -> owes 3.00)
 select tests.as_driver_a();
 select public.record_cash_payment(tests.last_ticket('QA 333'));
+update public.tickets set assigned_driver_id = auth.uid() where id = tests.last_ticket('QA 333');
 update public.tickets set status = 'completed' where id = tests.last_ticket('QA 333');
 select tests.logout();
 

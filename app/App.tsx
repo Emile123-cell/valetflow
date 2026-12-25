@@ -1,31 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, AppState, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./src/supabase";
-import { colors } from "./src/theme";
-import { strings, type Lang } from "./src/i18n";
-import { isActive, type Customer, type MyTicket } from "./src/types";
+import { colors, s } from "./src/theme";
+import { dir, strings, type Lang } from "./src/i18n";
+import type { Account } from "./src/types";
+import { Button } from "./src/components/Button";
 import { SignIn } from "./src/screens/SignIn";
 import { CreatePassword } from "./src/screens/CreatePassword";
-import { TicketScreen } from "./src/screens/TicketScreen";
-import { QrScreen } from "./src/screens/QrScreen";
-import { HistoryScreen } from "./src/screens/HistoryScreen";
-import { ProfileScreen } from "./src/screens/ProfileScreen";
-import { HelpScreen } from "./src/screens/HelpScreen";
+import { CustomerApp } from "./src/CustomerApp";
+import { DriverApp } from "./src/driver/DriverApp";
 
-type Tab = "ticket" | "history" | "qr" | "help" | "profile";
-
+// One app for everyone (AUTH-08). After sign-in the role decides the
+// screens: customers, drivers, or "use the web dashboard" for admin roles.
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const [customer, setCustomer] = useState<Customer | null>(null);
-  const [tickets, setTickets] = useState<MyTicket[]>([]);
-  const [tab, setTab] = useState<Tab>("ticket");
+  const [account, setAccount] = useState<Account | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [lang, setLangState] = useState<Lang>("en");
-  const [reportTicketId, setReportTicketId] = useState<string | null>(null);
-  const clearReport = useCallback(() => setReportTicketId(null), []);
   const t = strings[lang];
+  const { align } = dir(lang);
+  const userId = session?.user.id;
 
   // Remember the chosen language on this phone
   useEffect(() => {
@@ -33,10 +31,10 @@ export default function App() {
       if (v === "en" || v === "ar") setLangState(v);
     });
   }, []);
-  const setLang = (l: Lang) => {
+  const setLang = useCallback((l: Lang) => {
     setLangState(l);
     AsyncStorage.setItem("lang", l);
-  };
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -44,41 +42,59 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  const loadCustomer = useCallback(async () => {
-    const { data } = await supabase.rpc("ensure_customer");
-    const row = (Array.isArray(data) ? data[0] : data) as Customer | undefined;
-    if (row) setCustomer(row);
+  const block = useCallback(async () => {
+    setBlocked(true);
+    await supabase.auth.signOut({ scope: "local" });
   }, []);
 
-  const loadTickets = useCallback(async () => {
-    const { data } = await supabase.rpc("my_tickets");
-    if (Array.isArray(data)) setTickets(data as MyTicket[]);
-  }, []);
+  const loadAccount = useCallback(async () => {
+    if (!userId) return;
+    setOffline(false);
+    const { data: ok, error: accessError } = await supabase.rpc("my_access_ok");
+    if (accessError) return setOffline(true);
+    // Removed staff, or their company is suspended
+    if (ok === false) return block();
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, role, full_name, company_id, location_id, must_change_password, locations(name, name_ar, venues(name, name_ar))")
+      .eq("id", userId)
+      .single();
+    if (error) return setOffline(true);
+    type Place = { name: string; name_ar: string | null };
+    const place = data.locations as unknown as (Place & { venues: Place | null }) | null;
+    setBlocked(false);
+    setAccount({
+      id: data.id,
+      role: data.role,
+      fullName: data.full_name,
+      companyId: data.company_id,
+      locationId: data.location_id,
+      locationName: place?.name ?? "",
+      locationNameAr: place?.name_ar ?? null,
+      venueName: place?.venues?.name ?? "",
+      venueNameAr: place?.venues?.name_ar ?? null,
+      mustChangePassword: data.must_change_password,
+    });
+  }, [userId, block]);
 
   useEffect(() => {
-    if (!session?.user) {
-      setCustomer(null);
-      setTickets([]);
-      setTab("ticket");
-      return;
-    }
-    loadCustomer();
-    loadTickets();
-    // Keep the ticket live while the app is open
-    const poll = setInterval(() => {
-      if (AppState.currentState === "active") loadTickets();
-    }, 5000);
-    return () => clearInterval(poll);
-  }, [session?.user?.id, loadCustomer, loadTickets]);
+    setAccount(null);
+    loadAccount();
+  }, [loadAccount]);
 
-  // When a new ticket appears (driver scanned the QR), jump to it
-  const active = tickets.filter(isActive);
-  const past = tickets.filter((x) => !isActive(x));
+  // Staff who are removed or suspended are signed out while the app is open
+  const isStaff = account !== null && account.role !== "customer";
   useEffect(() => {
-    if (tab === "qr" && active.length > 0) setTab("ticket");
-  }, [active.length]);
+    if (!isStaff) return;
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== "active") return;
+      const { data } = await supabase.rpc("my_access_ok");
+      if (data === false) block();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [isStaff, block]);
 
-  if (session === undefined || (session && !customer)) {
+  if (session === undefined || (session && !account && !offline)) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.white }}>
         <ActivityIndicator color={colors.navy} />
@@ -86,82 +102,57 @@ export default function App() {
     );
   }
 
-  if (!session || !customer) {
+  if (!session) {
     return (
       <>
         <StatusBar style="dark" />
-        <SignIn lang={lang} setLang={setLang} />
+        <SignIn lang={lang} setLang={setLang} notice={blocked ? t.blocked : null} />
       </>
     );
   }
 
-  // Signed in with an email code but no password saved yet (new account or
-  // forgot password): ask for one before opening the app.
-  if (session.user.user_metadata?.password_set !== true) {
+  const message = (title: string, text: string, retry = false) => (
+    <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12, backgroundColor: colors.white }}>
+      <StatusBar style="dark" />
+      <Text style={[s.h1, align]}>{title}</Text>
+      {!!text && <Text style={[s.muted, { fontSize: 15, lineHeight: 22 }, align]}>{text}</Text>}
+      {retry && <Button title={t.retry} onPress={loadAccount} style={{ marginTop: 12 }} />}
+      <Button title={t.signOut} variant="ghost" onPress={() => supabase.auth.signOut({ scope: "local" })} />
+    </View>
+  );
+
+  if (!account) return message(t.offline, "", true);
+
+  // A temporary password, a new account, or "Forgot password": choose a
+  // password before seeing anything else (AUTH-01, AUTH-04, AUTH-06).
+  const passwordSet = session.user.user_metadata?.password_set;
+  const needsPassword =
+    account.mustChangePassword || (account.role === "customer" ? passwordSet !== true : passwordSet === false);
+  if (needsPassword) {
     return (
       <>
         <StatusBar style="dark" />
         <CreatePassword
           lang={lang}
+          temporary={account.mustChangePassword}
           onDone={async () => {
             const { data } = await supabase.auth.refreshSession();
             if (data.session) setSession(data.session);
+            await loadAccount();
           }}
         />
       </>
     );
   }
 
-  const tabs: { key: Tab; label: string }[] = [
-    { key: "ticket", label: t.tabTicket },
-    { key: "history", label: t.tabHistory },
-    { key: "qr", label: t.tabQr },
-    { key: "help", label: t.tabHelp },
-    { key: "profile", label: t.tabProfile },
-  ];
-  if (lang === "ar") tabs.reverse();
-
-  const darkTop = tab === "qr" || (tab === "ticket" && active.length > 0);
-
+  if (account.role === "customer") return <CustomerApp lang={lang} setLang={setLang} />;
+  if (account.role !== "driver") return message(t.webOnlyTitle, t.webOnly);
+  if (!account.locationId || !account.companyId) return message(t.noLocationTitle, t.noLocation, true);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.ground }}>
-      <StatusBar style={darkTop ? "light" : "dark"} />
-      <View style={{ flex: 1 }}>
-        {tab === "ticket" && <TicketScreen lang={lang} active={active} refresh={loadTickets} goQr={() => setTab("qr")} />}
-        {tab === "history" && (
-          <HistoryScreen
-            lang={lang}
-            past={past}
-            refresh={loadTickets}
-            onReport={(id) => {
-              setReportTicketId(id);
-              setTab("help");
-            }}
-          />
-        )}
-        {tab === "help" && (
-          <HelpScreen lang={lang} tickets={tickets} startTicketId={reportTicketId} clearStart={clearReport} />
-        )}
-        {tab === "qr" && <QrScreen lang={lang} token={customer.qr_token} />}
-        {tab === "profile" && <ProfileScreen lang={lang} setLang={setLang} customer={customer} reload={loadCustomer} />}
-      </View>
-      <View accessibilityRole="tablist" style={{ flexDirection: "row", backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line, paddingBottom: 24, paddingTop: 8 }}>
-        {tabs.map((x) => {
-          const selected = tab === x.key;
-          return (
-            <Pressable
-              key={x.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              onPress={() => setTab(x.key)}
-              style={{ flex: 1, alignItems: "center", paddingVertical: 8 }}
-            >
-              <View style={{ width: 28, height: 4, borderRadius: 2, backgroundColor: selected ? colors.blue : "transparent", marginBottom: 6 }} />
-              <Text style={{ fontSize: 13, fontWeight: selected ? "800" : "600", color: selected ? colors.navy : colors.muted }}>{x.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
+    <DriverApp
+      lang={lang}
+      setLang={setLang}
+      profile={{ ...account, locationId: account.locationId, companyId: account.companyId }}
+    />
   );
 }

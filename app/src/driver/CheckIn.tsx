@@ -1,173 +1,186 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { supabase, friendlyError } from "../supabase";
+import { supabase } from "../supabase";
 import { Button } from "../components/Button";
 import { Header } from "../components/Header";
 import { Scanner, parseScan, type ScanResult } from "../components/Scanner";
+import { dir } from "../i18n";
 import { colors, s } from "../theme";
-import type { DriverProfile } from "../types";
+import { driverStrings, friendlyError } from "./i18n";
+import type { ScreenProps } from "./types";
 
-export function CheckIn({ profile, onBack }: { profile: DriverProfile; onBack: () => void }) {
+const MAX_PHOTOS = 4;
+
+export function CheckIn({ profile, lang, go, home }: ScreenProps) {
+  const t = driverStrings[lang];
+  const { align, row } = dir(lang);
   const [scanning, setScanning] = useState(false);
   const [link, setLink] = useState<ScanResult | null>(null);
   const [manualCard, setManualCard] = useState("");
   const [plate, setPlate] = useState("");
   const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
   const [color, setColor] = useState("");
   const [keyNo, setKeyNo] = useState("");
-  const [spot, setSpot] = useState("");
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const uploaded = useRef(new Map<string, string>()); // photo on the phone -> path in storage
 
   async function takePhoto() {
+    setError(null);
     const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      setError("Camera access is needed to take the car photo.");
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.5 });
-    if (!result.canceled && result.assets[0]) setPhotoUri(result.assets[0].uri);
+    if (!perm.granted) return setError(t.needCamera);
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.3 });
+    const uri = result.canceled ? null : result.assets[0]?.uri;
+    if (uri) setPhotos((p) => [...p, uri].slice(0, MAX_PHOTOS));
   }
 
+  // Photos already uploaded aren't sent again when the driver retries
   async function uploadPhoto(uri: string): Promise<string> {
+    const done = uploaded.current.get(uri);
+    if (done) return done;
     const path = `${profile.companyId}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
-    const body = await (await fetch(uri)).arrayBuffer();
-    const { error } = await supabase.storage.from("car-photos").upload(path, body, {
-      contentType: "image/jpeg",
-    });
-    if (error) throw new Error("Photo upload failed. Check the connection and try again.");
+    try {
+      const body = await (await fetch(uri)).arrayBuffer();
+      const { error } = await supabase.storage.from("car-photos").upload(path, body, { contentType: "image/jpeg" });
+      if (error) throw error;
+    } catch {
+      throw new Error(t.photoFailed);
+    }
+    uploaded.current.set(uri, path);
     return path;
   }
 
   function useManualCard() {
     const parsed = parseScan(manualCard);
-    if (parsed?.kind === "card") {
-      setLink(parsed);
-      setManualCard("");
-      setError(null);
-    } else {
-      setError("Enter the code printed on the ticket card (at least 4 letters or numbers).");
-    }
+    if (parsed?.kind !== "card") return setError(t.badCard);
+    setLink(parsed);
+    setManualCard("");
+    setError(null);
   }
 
-  async function confirm() {
+  function confirm() {
     setError(null);
-    if (!plate.trim()) return setError("Enter the plate number.");
-    if (!link) {
-      return Alert.alert(
-        "No ticket card or customer code",
-        "Without a card or the customer's QR, the customer can't request their car from their phone. Check in anyway?",
-        [{ text: "Go back", style: "cancel" }, { text: "Check in", onPress: () => submit() }],
-      );
-    }
-    submit();
+    if (!plate.trim()) return setError(t.needPlate);
+    if (link) return submit();
+    Alert.alert(t.noLinkTitle, t.noLinkText, [
+      { text: t.goBack, style: "cancel" },
+      { text: t.checkInAnyway, onPress: submit },
+    ]);
   }
 
   async function submit() {
     setBusy(true);
     try {
-      const photoPath = photoUri ? await uploadPhoto(photoUri) : null;
-      const [makeName, ...modelParts] = make.trim().split(" ");
+      const paths = await Promise.all(photos.map(uploadPhoto));
       const { data, error } = await supabase.rpc("check_in_car", {
         p_plate: plate,
-        p_make: makeName || null,
-        p_model: modelParts.join(" ") || null,
+        p_make: make || null,
+        p_model: model || null,
         p_color: color || null,
         p_key: keyNo || null,
-        p_spot: spot || null,
-        p_photo_path: photoPath,
+        p_photo_paths: paths,
         p_card_code: link?.kind === "card" ? link.code : null,
         p_customer_qr: link?.kind === "customer" ? link.token : null,
       });
-      if (error) throw new Error(friendlyError(error.message));
-      const code = Array.isArray(data) ? data[0]?.ticket_code : undefined;
-      Alert.alert("Car checked in", code ? `Ticket ${code}` : "Done", [{ text: "OK", onPress: onBack }]);
+      if (error) throw new Error(friendlyError(error.message, lang));
+      go({ name: "park", ticketId: data[0].ticket_id });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
-    } finally {
+      setError(e instanceof Error ? e.message : t.error);
       setBusy(false);
     }
   }
 
+  const field = (label: string, value: string, set: (v: string) => void, placeholder?: string) => (
+    <View style={{ flex: 1 }}>
+      <Text style={[s.label, align]}>{label}</Text>
+      <TextInput style={[s.input, align]} value={value} onChangeText={set} placeholder={placeholder} accessibilityLabel={label} />
+    </View>
+  );
+
   return (
     <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <Header title="Check in a car" onBack={onBack} />
+      <Header title={t.checkIn} lang={lang} backLabel={t.back} onBack={home} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         {link ? (
-          <View style={{ backgroundColor: colors.blueSoft, borderRadius: 16, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ ...row, backgroundColor: colors.blueSoft, borderRadius: 16, padding: 14, alignItems: "center", gap: 12 }}>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, fontWeight: "800", color: colors.navy }}>
-                {link.kind === "customer" ? "Customer linked" : `Ticket card ${link.code}`}
+              <Text style={[{ fontSize: 15, fontWeight: "800", color: colors.navy }, align]}>
+                {link.kind === "customer" ? t.customerLinked : t.card(link.code)}
               </Text>
-              <Text style={{ fontSize: 13, color: "#33405E" }}>
-                {link.kind === "customer" ? "QR scanned from app · details private" : "Hand this card to the customer"}
-              </Text>
+              <Text style={[{ fontSize: 13, color: "#33405E" }, align]}>{link.kind === "customer" ? t.customerLinkedSub : t.cardSub}</Text>
             </View>
-            <Pressable accessibilityRole="button" onPress={() => setScanning(true)}>
-              <Text style={{ color: colors.blue, fontWeight: "700" }}>Rescan</Text>
+            <Pressable accessibilityRole="button" onPress={() => setScanning(true)} style={{ minHeight: 44, justifyContent: "center" }}>
+              <Text style={{ color: colors.blueInk, fontWeight: "700" }}>{t.rescan}</Text>
             </Pressable>
           </View>
         ) : (
           <View style={{ gap: 8 }}>
-            <Button title="Scan ticket card or customer QR" variant="blue" onPress={() => setScanning(true)} />
-            <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button title={t.scan} variant="blue" onPress={() => setScanning(true)} />
+            <View style={{ ...row, gap: 8 }}>
               <TextInput
                 style={[s.input, { flex: 1, height: 48 }]}
-                placeholder="Or type the card code"
+                placeholder={t.typeCode}
                 value={manualCard}
                 onChangeText={setManualCard}
                 autoCapitalize="characters"
-                accessibilityLabel="Ticket card code"
+                autoCorrect={false}
+                accessibilityLabel={t.typeCode}
               />
-              <Button title="Use" variant="ghost" onPress={useManualCard} style={{ height: 48, paddingHorizontal: 18 }} />
+              <Button title={t.useCode} variant="ghost" onPress={useManualCard} style={{ height: 48, paddingHorizontal: 18 }} />
             </View>
           </View>
         )}
 
         <View>
-          <Text style={s.label}>Plate number</Text>
-          <TextInput style={[s.input, { fontSize: 20, fontWeight: "800", letterSpacing: 1 }]} value={plate} onChangeText={setPlate} autoCapitalize="characters" accessibilityLabel="Plate number" />
+          <Text style={[s.label, align]}>{t.plate}</Text>
+          <TextInput style={[s.input, { fontSize: 20, fontWeight: "800", letterSpacing: 1 }]} value={plate} onChangeText={setPlate} autoCapitalize="characters" autoCorrect={false} accessibilityLabel={t.plate} />
         </View>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.label}>Make and model</Text>
-            <TextInput style={s.input} value={make} onChangeText={setMake} placeholder="Toyota Land Cruiser" accessibilityLabel="Make and model" />
-          </View>
-          <View style={{ width: 120 }}>
-            <Text style={s.label}>Colour</Text>
-            <TextInput style={s.input} value={color} onChangeText={setColor} placeholder="White" accessibilityLabel="Colour" />
-          </View>
+        <View style={{ ...row, gap: 10 }}>
+          {field(t.make, make, setMake, "Toyota")}
+          {field(t.model, model, setModel, "Land Cruiser")}
         </View>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.label}>Key number</Text>
-            <TextInput style={s.input} value={keyNo} onChangeText={setKeyNo} placeholder="42" accessibilityLabel="Key number" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.label}>Parking spot</Text>
-            <TextInput style={s.input} value={spot} onChangeText={setSpot} autoCapitalize="characters" placeholder="B2-17" accessibilityLabel="Parking spot" />
+        <View style={{ ...row, gap: 10 }}>
+          {field(t.colour, color, setColor)}
+          {field(t.key, keyNo, setKeyNo, "42")}
+        </View>
+
+        <View>
+          <Text style={[s.label, align]}>{t.photos(photos.length)}</Text>
+          <View style={{ ...row, flexWrap: "wrap", gap: 10 }}>
+            {photos.map((uri, i) => (
+              <View key={uri} style={{ width: "47%", height: 110 }}>
+                <Image source={{ uri }} style={{ width: "100%", height: "100%", borderRadius: 14 }} accessibilityLabel={t.photo(i + 1)} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.removePhoto(i + 1)}
+                  onPress={() => setPhotos((p) => p.filter((x) => x !== uri))}
+                  style={{ position: "absolute", top: 0, right: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+                >
+                  <Text style={{ width: 28, height: 28, lineHeight: 27, borderRadius: 14, overflow: "hidden", textAlign: "center", fontSize: 18, fontWeight: "800", color: colors.white, backgroundColor: "rgba(11,30,74,0.8)" }}>×</Text>
+                </Pressable>
+              </View>
+            ))}
+            {photos.length < MAX_PHOTOS && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={takePhoto}
+                style={{ width: photos.length ? "47%" : "100%", height: 110, borderRadius: 14, borderWidth: 2, borderStyle: "dashed", borderColor: "#C9D0DE", backgroundColor: "#F8F9FC", alignItems: "center", justifyContent: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "700", color: colors.navy }}>{t.addPhoto}</Text>
+              </Pressable>
+            )}
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={takePhoto}
-          style={{ height: photoUri ? 180 : 96, borderRadius: 16, borderWidth: 2, borderStyle: "dashed", borderColor: "#C9D0DE", backgroundColor: "#F8F9FC", alignItems: "center", justifyContent: "center", overflow: "hidden" }}
-        >
-          {photoUri ? (
-            <Image source={{ uri: photoUri }} style={{ width: "100%", height: "100%" }} accessibilityLabel="Car photo" />
-          ) : (
-            <Text style={{ fontSize: 15, fontWeight: "700", color: colors.navy }}>Take car photo</Text>
-          )}
-        </Pressable>
-
-        {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
-        <Button title="Confirm check-in" onPress={confirm} busy={busy} />
+        {error && <Text style={[s.error, align]} accessibilityRole="alert">{error}</Text>}
+        <Button title={t.confirmCheckIn} onPress={confirm} busy={busy} />
       </ScrollView>
 
       <Scanner
+        lang={lang}
         visible={scanning}
         onClose={() => setScanning(false)}
         onScanned={(result) => {
