@@ -1,11 +1,11 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { requireSuperAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { deliverTempPassword, newTempPassword, type LoginDetails } from "@/lib/temp-password";
 
 export type FormState = { error: string | null; ok?: string | null };
 
@@ -170,9 +170,9 @@ export async function addLocation(
 }
 
 // ---------------------------------------------------------------------
-// Create a company admin login (temporary password shown once)
+// Create a company admin login (temporary password emailed)
 // ---------------------------------------------------------------------
-export type AdminState = FormState & { tempPassword?: string; email?: string };
+export type AdminState = FormState & { login?: LoginDetails };
 
 export async function createCompanyAdmin(
   _prev: AdminState,
@@ -185,7 +185,7 @@ export async function createCompanyAdmin(
   if (!fullName) return { error: "Enter the person's name." };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email." };
 
-  const tempPassword = randomBytes(9).toString("base64url");
+  const tempPassword = newTempPassword();
   const admin = createAdminClient();
 
   const { data: created, error } = await admin.auth.admin.createUser({
@@ -224,14 +224,15 @@ export async function createCompanyAdmin(
     return { error: "Could not set up the account. Try again." };
   }
 
+  const login = await deliverTempPassword({ email, name: fullName, role: "company_admin" }, tempPassword, "new");
   refresh();
-  return { error: null, ok: "Login created.", tempPassword, email };
+  return { error: null, ok: "Login created.", login };
 }
 
 // ---------------------------------------------------------------------
-// Reset a company admin's password (new temporary password shown once)
+// Reset a company admin's password (new temporary password emailed)
 // ---------------------------------------------------------------------
-export type ResetState = FormState & { tempPassword?: string };
+export type ResetState = FormState & { login?: LoginDetails };
 
 export async function resetCompanyAdminPassword(
   _prev: ResetState,
@@ -243,24 +244,30 @@ export async function resetCompanyAdminPassword(
   const supabase = await createClient();
   const { data: target } = await supabase
     .from("profiles")
-    .select("id, role")
+    .select("id, role, full_name")
     .eq("id", userId)
     .single();
   if (!target || target.role !== "company_admin") {
     return { error: "This account can't be reset here." };
   }
 
-  const tempPassword = randomBytes(9).toString("base64url");
+  const tempPassword = newTempPassword();
   const admin = createAdminClient();
-  const { error } = await admin.auth.admin.updateUserById(userId, {
+  const { data: updated, error } = await admin.auth.admin.updateUserById(userId, {
     password: tempPassword,
   });
   if (error) return { error: `Could not reset: ${error.message}` };
 
-  await supabase
+  const { error: flagError } = await supabase
     .from("profiles")
     .update({ must_change_password: true })
     .eq("id", userId);
+  if (flagError) return { error: "Could not finish the reset. Try again." };
 
-  return { error: null, tempPassword };
+  const login = await deliverTempPassword(
+    { email: updated.user.email ?? "", name: target.full_name, role: target.role },
+    tempPassword,
+    "reset",
+  );
+  return { error: null, login };
 }

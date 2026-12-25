@@ -5,6 +5,7 @@ const menu = [
   { label: "Live board", href: "/venue" },
   { label: "Prices", href: "/venue/prices" },
   { label: "Staff", href: "/venue/staff" },
+  { label: "Ticket cards", href: "/venue/cards" },
   { label: "Earnings", href: "/venue/earnings" },
 ];
 

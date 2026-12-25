@@ -11,6 +11,7 @@
 -- 8. Customers: see their car photos, new QR code, edit only their own
 --    name, phone and language, delete their account (CUS-03, CUS-07,
 --    SEC-03, SEC-08)
+-- 9. Sheets of printed ticket cards (VEN-06)
 -- Which status can follow which is in tickets_before_update(), in the
 -- payment rules (20261225100000_payments_brd.sql). Apply both together.
 -- =====================================================================
@@ -464,3 +465,11 @@ begin
 end $$;
 grant execute on function public.delete_my_account() to authenticated;
 revoke execute on function public.delete_my_account() from anon, public;
+
+-- ---------------------------------------------------------------------
+-- 9. Printed card sheets (VEN-06)
+-- ---------------------------------------------------------------------
+-- Cards made together on the dashboard share a batch, so the same sheet can
+-- be printed again. Cards registered by scanning (DRV-03) have none.
+alter table public.ticket_cards add column batch_id uuid;
+create index on public.ticket_cards (batch_id);

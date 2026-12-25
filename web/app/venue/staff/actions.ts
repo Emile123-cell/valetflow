@@ -1,15 +1,14 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { refresh } from "next/cache";
 import { requireVenueStaff, type Profile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { venuesInScope } from "@/lib/venue-scope";
+import { deliverTempPassword, newTempPassword, type LoginDetails } from "@/lib/temp-password";
 
 export type StaffState = {
   error: string | null;
-  tempPassword?: string;
-  email?: string;
+  login?: LoginDetails;
 };
 
 function text(formData: FormData, key: string): string {
@@ -61,7 +60,7 @@ export async function createStaff(
   );
   if ("error" in placement) return { error: placement.error };
 
-  const tempPassword = randomBytes(9).toString("base64url");
+  const tempPassword = newTempPassword();
   const admin = createAdminClient();
   const { data: created, error } = await admin.auth.admin.createUser({
     email,
@@ -102,8 +101,9 @@ export async function createStaff(
     await admin.from("driver_status").insert({ driver_id: created.user.id, state: "off_shift" });
   }
 
+  const login = await deliverTempPassword({ email, name: fullName, role }, tempPassword, "new");
   refresh();
-  return { error: null, tempPassword, email };
+  return { error: null, login };
 }
 
 export async function resetStaffPassword(
@@ -116,7 +116,7 @@ export async function resetStaffPassword(
 
   const { data: target } = await admin
     .from("profiles")
-    .select("id, role, company_id, venue_id")
+    .select("id, role, full_name, company_id, venue_id")
     .eq("id", userId)
     .single();
 
@@ -128,12 +128,18 @@ export async function resetStaffPassword(
       (target.role === "driver" && target.venue_id === profile.venueId));
   if (!allowed) return { error: "You can't reset this account." };
 
-  const tempPassword = randomBytes(9).toString("base64url");
-  const { error } = await admin.auth.admin.updateUserById(userId, { password: tempPassword });
+  const tempPassword = newTempPassword();
+  const { data: updated, error } = await admin.auth.admin.updateUserById(userId, { password: tempPassword });
   if (error) return { error: `Could not reset: ${error.message}` };
-  await admin.from("profiles").update({ must_change_password: true }).eq("id", userId);
+  const { error: flagError } = await admin.from("profiles").update({ must_change_password: true }).eq("id", userId);
+  if (flagError) return { error: "Could not finish the reset. Try again." };
 
-  return { error: null, tempPassword };
+  const login = await deliverTempPassword(
+    { email: updated.user.email ?? "", name: target.full_name, role: target.role },
+    tempPassword,
+    "reset",
+  );
+  return { error: null, login };
 }
 
 // Remove a staff member: they can no longer sign in, and drop off the list.
@@ -149,7 +155,7 @@ export async function removeStaff(
 
   const { data: target } = await admin
     .from("profiles")
-    .select("id, role, company_id, venue_id")
+    .select("id, role, full_name, company_id, venue_id")
     .eq("id", userId)
     .single();
 
@@ -164,16 +170,9 @@ export async function removeStaff(
   // Block sign-in at the login level and mark the profile inactive
   const { error } = await admin.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
   if (error) return { error: `Could not remove: ${error.message}` };
-  await admin.from("profiles").update({ is_active: false }).eq("id", userId);
-  if (target.role === "driver") {
-    await admin.from("driver_status").update({ state: "off_shift" }).eq("driver_id", userId);
-    // Any job they had in progress goes back to the queue
-    await admin
-      .from("tickets")
-      .update({ status: "requested" })
-      .eq("assigned_driver_id", userId)
-      .eq("status", "accepted");
-  }
+  // The database then sends their accepted job back to the queue (BR-13)
+  const { error: profileError } = await admin.from("profiles").update({ is_active: false }).eq("id", userId);
+  if (profileError) return { error: "Sign-in is blocked, but removing them did not finish. Try again." };
 
   refresh();
   return { error: null };

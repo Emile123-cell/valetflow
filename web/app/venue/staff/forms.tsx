@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { ui } from "@/components/ui";
+import { LoginDetailsBox } from "@/components/login-details";
 import type { VenueOption } from "@/lib/venue-scope";
 import { createStaff, resetStaffPassword, removeStaff, type StaffState } from "./actions";
 
@@ -99,21 +100,7 @@ export function AddStaffForm({
         </button>
       </form>
 
-      {state.tempPassword && (
-        <div role="status" className="rounded-xl border-2 border-blue bg-blue-soft p-4">
-          <p className="text-sm font-extrabold">Login created. Share these details privately:</p>
-          <p className="mt-2 text-sm">Email: <span className="font-bold">{state.email}</span></p>
-          <p className="text-sm">
-            Temporary password:{" "}
-            <span className="select-all rounded bg-white px-2 py-0.5 font-mono text-base font-bold">
-              {state.tempPassword}
-            </span>
-          </p>
-          <p className="mt-2 text-xs text-muted">
-            Shown only once. They&apos;ll choose their own password the first time they sign in.
-          </p>
-        </div>
-      )}
+      {state.login && <LoginDetailsBox login={state.login} />}
     </div>
   );
 }
@@ -129,12 +116,7 @@ export function ResetStaffButton({ userId }: { userId: string }) {
         </button>
       </form>
       {state.error && <p role="alert" className="text-xs font-semibold text-warn">{state.error}</p>}
-      {state.tempPassword && (
-        <p role="status" className="text-sm">
-          New temporary password:{" "}
-          <span className="select-all font-mono font-bold">{state.tempPassword}</span>
-        </p>
-      )}
+      {state.login && <LoginDetailsBox login={state.login} />}
     </div>
   );
 }
