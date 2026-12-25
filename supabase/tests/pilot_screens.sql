@@ -42,17 +42,15 @@ select tests.throws($$select * from public.care_find_tickets('QA444')$$, 'Not al
                     'Drivers can''t use the care lookup');
 select tests.logout();
 
--- Company admin earnings: net share only
+-- Company admin revenue: what guests paid
 select tests.login('00000000-0000-0000-0000-0000000000a1');
-select tests.eq((select owed_qar from public.my_earnings()), 4.00::numeric, 'Earnings: owed QAR 4.00');
-select tests.eq((select last_7_days_qar from public.my_earnings()), 34.00::numeric,
-                'Earnings: last 7 days share is QA444 card 17 + QA333 cash 17 (refunds net to zero)');
-select tests.eq((select payouts_received_qar from public.my_earnings()), 10.00::numeric, 'Earnings: payouts received QAR 10.00');
-select tests.eq((select count(*)::int from public.my_recent_trips()), 4, 'Earnings: four trips listed');
-select tests.eq((select net_share_qar from public.my_recent_trips() where plate_number = 'QA 111'), 0.00::numeric,
-                'Earnings: a refunded trip shows zero');
+select tests.eq((select last_7_days_qar from public.my_revenue()), 40.00::numeric,
+                'Revenue: last 7 days is QA444 card 20 + QA333 cash 20 (refunds net to zero)');
+select tests.eq((select count(*)::int from public.my_recent_trips()), 4, 'Revenue: four trips listed');
+select tests.eq((select paid_qar from public.my_recent_trips() where plate_number = 'QA 111'), 0.00::numeric,
+                'Revenue: a refunded trip shows zero');
 select tests.eq((select refunded from public.my_recent_trips() where plate_number = 'QA 111'), true,
-                'Earnings: a refunded trip is marked refunded');
+                'Revenue: a refunded trip is marked refunded');
 select tests.logout();
 
 select tests.login('00000000-0000-0000-0000-0000000000b1');
@@ -60,7 +58,7 @@ select tests.eq((select count(*)::int from public.my_recent_trips()), 0, 'Compan
 select tests.logout();
 
 select tests.as_driver_a();
-select tests.throws($$select * from public.my_earnings()$$, 'Not allowed', 'Drivers can''t see earnings');
+select tests.throws($$select * from public.my_revenue()$$, 'Not allowed', 'Drivers can''t see revenue');
 select tests.logout();
 
 \warn 'All screen checks passed.'

@@ -42,8 +42,6 @@ select tests.eq(private.valet_commission(20, 15, 2), 3.00::numeric, 'QAR 20 at 1
 select tests.eq(private.valet_commission(10, 15, 2), 2.00::numeric, 'QAR 10 at 15%: the QAR 2 minimum applies');
 select tests.eq(private.valet_commission(1, 15, 2), 1.00::numeric, 'Commission is never more than the fee');
 select tests.eq(private.valet_commission(0, 15, 2), 0.00::numeric, 'No fee, no commission');
-select tests.eq(private.late_commission(10, 15), 1.50::numeric, 'Late fee commission is the percentage only (no minimum)');
-select tests.eq(private.late_commission(5, 15), 0.75::numeric, 'Late fee QAR 5 at 15%: QAR 0.75, below the minimum is fine');
 
 -- ---------------------------------------------------------------------
 -- Test data: two companies, staff, a customer
@@ -69,7 +67,7 @@ insert into public.venues (id, company_id, name) values
 insert into public.locations (id, venue_id, name) values
   ('30000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', 'Main entrance'),
   ('30000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000b', 'Main entrance');
-insert into public.price_plans (venue_id, valet_fee_qar, grace_minutes, late_fee_qar, status, reviewed_at) values
+insert into public.price_plans (venue_id, valet_fee_qar, included_hours, late_fee_qar, status, reviewed_at) values
   ('20000000-0000-0000-0000-00000000000a', 20, 3, 10, 'approved', now()),
   ('20000000-0000-0000-0000-00000000000b', 20, 3, 10, 'approved', now());
 
@@ -124,7 +122,7 @@ select tests.throws($$update public.tickets set status = 'completed' where id = 
                     'Invalid status change', 'A car can''t be handed over before it is ready (BRU-14)');
 update public.tickets set status = 'ready' where id = tests.last_ticket('QA 111');
 select tests.eq(public.amount_due(tests.last_ticket('QA 111')), 20.00::numeric,
-                'Within the 3-minute window there is no late fee');
+                'Within the included hours there is no late fee');
 select tests.eq(public.record_cash_payment(tests.last_ticket('QA 111')), 20.00::numeric, 'Cash QAR 20 recorded');
 select tests.eq((select count(*)::int from public.ledger_entries), 0,
                 'Driver can''t read the ledger');
@@ -143,8 +141,8 @@ select tests.eq((select commission_qar from public.ledger_entries where ticket_i
                 3.00::numeric, 'Ledger commission is QAR 3.00');
 select tests.eq((select company_share_qar from public.ledger_entries where ticket_id = tests.last_ticket('QA 111') and entry_type = 'valet_fee'),
                 17.00::numeric, 'Company share is QAR 17.00');
-select tests.eq((select company_share_qar from public.payments where ticket_id = tests.last_ticket('QA 111')),
-                17.00::numeric, 'Payment shows the same company share');
+select tests.eq((select company_share_qar || ' ' || currency || ' ' || amount_received_qar from public.payments where ticket_id = tests.last_ticket('QA 111')),
+                '17.00 QAR 20.00', 'Payment keeps the share, the currency and the cash received (PAY-07)');
 select tests.eq((select bool_and(gross_qar = commission_qar + company_share_qar) from public.ledger_entries),
                 true, 'Commission plus company share equals the amount paid, on every entry');
 
@@ -158,11 +156,11 @@ update public.tickets set status = 'requested' where id = tests.last_ticket('QA 
 update public.tickets set status = 'accepted' where id = tests.last_ticket('QA 222');
 update public.tickets set status = 'retrieving' where id = tests.last_ticket('QA 222');
 update public.tickets set status = 'ready' where id = tests.last_ticket('QA 222');
-update public.tickets set ready_at = now() - interval '4 minutes' where id = tests.last_ticket('QA 222');
+update public.tickets set created_at = now() - interval '3 hours 1 minute' where id = tests.last_ticket('QA 222');
 
 select tests.as_driver_a();
 select tests.eq(public.amount_due(tests.last_ticket('QA 222')), 30.00::numeric,
-                'After the 3-minute window the QAR 10 late fee applies');
+                'After the 3 included hours the QAR 10 late fee applies');
 update public.tickets set late_fee_qar = 0 where id = tests.last_ticket('QA 222');
 select tests.eq((select late_fee_qar from public.tickets where id = tests.last_ticket('QA 222')), 10.00::numeric,
                 'Drivers can''t change the late fee (the change is ignored)');
@@ -207,7 +205,7 @@ update public.tickets set status = 'requested' where id = tests.last_ticket('QA 
 update public.tickets set status = 'accepted' where id = tests.last_ticket('QA 333');
 update public.tickets set status = 'retrieving' where id = tests.last_ticket('QA 333');
 update public.tickets set status = 'ready' where id = tests.last_ticket('QA 333');
-update public.tickets set ready_at = now() - interval '10 minutes' where id = tests.last_ticket('QA 333');
+update public.tickets set created_at = now() - interval '5 hours' where id = tests.last_ticket('QA 333');
 select tests.login('00000000-0000-0000-0000-0000000000c1');
 select public.waive_late_fee(tests.last_ticket('QA 333'), 'Venue asked');
 select tests.logout();
@@ -286,22 +284,21 @@ select tests.eq(public.company_balance('10000000-0000-0000-0000-00000000000a'), 
 select tests.logout();
 
 select tests.login('00000000-0000-0000-0000-0000000000a1');
-select tests.eq(public.company_balance(), 4.00::numeric, 'Company admin sees what they are owed');
+select tests.throws($$select public.company_balance('10000000-0000-0000-0000-00000000000a')$$,
+                    'Not allowed', 'A company admin can''t read the running balance (it gives away the commission)');
 select tests.eq((select count(*)::int from public.payouts), 1, 'Company admin sees their payouts');
 select tests.throws($$select public.record_payout('10000000-0000-0000-0000-00000000000a', 1, 'x')$$,
                     'Not allowed', 'Only the super admin records payouts');
-select tests.throws($$select public.company_balance('10000000-0000-0000-0000-00000000000b')$$,
-                    'Not allowed', 'A company admin can''t see another company''s balance');
 select tests.logout();
 
 -- ---------------------------------------------------------------------
--- Company staff never see gross or commission (BR-07)
+-- Company staff never see the commission (BR-04, PAY-09)
 -- ---------------------------------------------------------------------
 select tests.login('00000000-0000-0000-0000-0000000000a1');
-select tests.throws($$select amount_total_qar from public.payments$$, 'permission denied',
-                    'Company admin can''t read the gross amount the guest paid');
-select tests.eq((select count(*) > 0 from (select id, company_share_qar from public.payments) x), true,
-                'Company admin can still list payments and their own share');
+select tests.throws($$select company_share_qar from public.payments$$, 'permission denied',
+                    'Company admin can''t read the per-ticket split');
+select tests.eq((select sum(amount_total_qar) from public.payments where status = 'paid'), 40.00::numeric,
+                'Company admin sees what guests paid');
 select tests.eq((select count(*)::int from public.ledger_entries), 0, 'Company admin can''t read the ledger');
 select tests.eq((select count(*)::int from public.platform_earnings), 0, 'Company admin can''t read commission');
 select tests.eq((select count(*)::int from public.company_terms), 0, 'Company admin can''t read commission terms');
@@ -348,7 +345,7 @@ select tests.throws($$select * from public.check_in_car(p_plate => 'QA 555')$$, 
 select tests.logout();
 select tests.login('00000000-0000-0000-0000-0000000000a1');
 select tests.eq(public.my_access_ok(), false, 'A suspended company''s admin is told access has ended');
-select tests.throws($$select public.company_balance()$$, 'Not allowed', 'A suspended company''s admin can''t read data');
+select tests.throws($$select * from public.my_revenue()$$, 'Not allowed', 'A suspended company''s admin can''t read data');
 select tests.logout();
 select tests.login('00000000-0000-0000-0000-0000000000b1');
 select tests.eq(public.my_access_ok(), true, 'Other companies keep working');
